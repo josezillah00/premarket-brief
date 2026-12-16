@@ -294,6 +294,12 @@ function renderFed() {
   el.innerHTML = `<h2>Fed</h2>
     <div class="stat-row"><div class="stat"><div class="k">Politika faizi</div><div class="v">${fmt(F.lower, 2)}–${fmt(F.upper, 2)}%</div><div class="s">EFFR ${fmt(F.effr, 2)}%</div></div>
     ${nx ? `<div class="stat"><div class="k">Sonraki FOMC</div><div class="v">${nx.days === 0 ? "BUGÜN" : nx.days + " gün"}</div><div class="s">${shortDate(nx.date)} ${dayName(nx.date)} 14:00${nx.sep ? " · SEP/dot plot" : ""}</div></div>` : ""}</div>
+    ${F.futures?.length ? `<h3>Toplantı bazlı fiyatlama (fed funds futures)</h3>
+    <table><thead><tr><th>Karar</th><th class="r">Değişim</th><th class="r">Toplam</th></tr></thead><tbody>${F.futures.map((m) =>
+      `<tr><td><span class="mono">${shortDate(m.date)}.${m.date.slice(2, 4)}</span>${m.sep ? ` <span class="pill blue">SEP</span>` : ""}<div class="small muted">${esc(m.text)}</div></td>
+      <td class="r mono ${cls(m.chg_bp, 2)}">${sfmt(m.chg_bp, 1, " bp")}</td><td class="r mono ${cls(m.cum_bp, 2)}">${sfmt(m.cum_bp, 1, " bp")}</td></tr>`).join("")}</tbody></table>
+    <div class="note">CME FedWatch ile aynı yöntem: kontrat fiyatından ay ortalaması faiz, oradan toplantı sonrası faiz. EFFR ${fmt(F.effr, 2)}% baz alındı; küçük farklar normal.</div>
+    <details><summary>Tahvil bazlı kaba gösterge</summary>` : ""}
     <h3>Piyasa ne fiyatlıyor? (kaba gösterge)</h3>
     <div class="kv">
       <div class="k">3 aylık T-bill − EFFR</div><div class="v ${cls(F.spread3m_bp, 15)}">${sfmt(F.spread3m_bp, 0, " bp")}</div>
@@ -301,7 +307,7 @@ function renderFed() {
       <div class="k">2Y faiz − EFFR</div><div class="v ${cls(F.spread2y_bp, 25)}">${sfmt(F.spread2y_bp, 0, " bp")}</div>
       <div class="k" style="grid-column:1/3;color:var(--text)">${esc(F.read2y || "—")}${isNum(F.cuts_2y) && Math.abs(F.cuts_2y) >= 0.5 ? ` · ≈ ${fmt(Math.abs(F.cuts_2y), 1)} adet 25 bp ${F.cuts_2y > 0 ? "indirim" : "artırım"}` : ""}</div>
     </div>
-    <div class="note">Bu, tahvil faizlerinden türetilmiş yaklaşık bir okuma; vade primi içerir. Toplantı bazlı olasılık için <a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener" style="color:var(--blue)">CME FedWatch</a>. Veri tarihi ${F.effr_date || "—"}.</div>`;
+    <div class="note">Bu, tahvil faizlerinden türetilmiş yaklaşık bir okuma; vade primi içerir. Karşılaştırma için <a href="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" target="_blank" rel="noopener" style="color:var(--blue)">CME FedWatch</a>. Veri tarihi ${F.effr_date || "—"}.</div>${F.futures?.length ? "</details>" : ""}`;
 }
 
 // ---------------------------------------------------------------- makro tablo
@@ -327,7 +333,19 @@ function renderEvents() {
       <td class="r mono ${s.ratio >= 1.3 ? "neg" : s.ratio >= 1.1 ? "amb" : ""}">${fmt(s.ratio, 2)}×</td><td class="r mono">${fmt(s.range, 2)}% <span class="dim">/ ${fmt(s.base_range, 2)}</span></td>
       <td class="r mono">%${fmt(s.up, 0)}</td><td class="r mono">%${fmt(s.big_share, 0)}</td></tr>`; }).join("");
   const det = keys.map((k) => { const s = E[k].stats?.[INST]; return s?.last?.length ? `<div class="small" style="margin:4px 0"><b>${esc(k)}</b> <span class="mono">${s.last.map((x) => `<span class="${cls(x.r)}">${shortDate(x.d)}.${x.d.slice(2, 4)} ${sfmt(x.r, 2, "%")}</span>`).join(" · ")}</span></div>` : ""; }).join("");
+  const rrows = keys.map((k) => { const s = E[k].reaction?.[INST] || {};
+    if (!s.absmean) return "";
+    const hot = todayK.includes(k);
+    return `<tr style="${hot ? "background:var(--panel2)" : ""}"><td>${KIND_PILL(k)} <span class="dim small mono">${E[k].time}</span>${hot ? ` <span class="pill red">BUGÜN</span>` : ""}</td>
+      <td class="r mono">${s.n}</td><td class="r mono">±${fmt(s.absmean, 2)}%</td><td class="r mono dim">±${fmt(s.base_absmean, 2)}%</td>
+      <td class="r mono ${s.ratio >= 1.5 ? "neg" : s.ratio >= 1.15 ? "amb" : ""}">${fmt(s.ratio, 2)}×</td><td class="r mono">${fmt(s.range, 2)}% <span class="dim">/ ${fmt(s.base_range, 2)}</span></td>
+      <td class="r mono">%${fmt(s.up, 0)}</td><td class="r mono">${isNum(s.continue) ? "%" + fmt(s.continue, 0) : "—"}</td></tr>`; }).join("");
+  const rsince = keys.map((k) => E[k].reaction?.[INST]?.from).find(Boolean);
   el.innerHTML = `<h2>Haber günü istatistikleri — ${esc(INST)}</h2>
+    ${rrows ? `<h3 style="margin-top:0">Açıklama anı: ilk 2 saat${rsince ? ` <span class="dim" style="text-transform:none;letter-spacing:0">(${rsince}'den beri, saatlik veri)</span>` : ""}</h3>
+    <div class="tbl"><table><thead><tr><th>Olay</th><th class="r">n</th><th class="r">2 saatte hareket</th><th class="r">Normal gün aynı saat</th><th class="r">Kat</th><th class="r">Aralık / normal</th><th class="r">Yukarı</th><th class="r" title="İlk 2 saatin yönü 17:00'ye kadar devam etti mi?">Yön devam</th></tr></thead><tbody>${rrows}</tbody></table></div>
+    <div class="note">Hareket, açıklama saatini içeren saatlik barın açılışından (08:30 için 08:00, FOMC için 14:00) 2 saat sonrasına kadar ölçülür. “Yön devam” = ilk 2 saatin yönü günün kalanında (17:00'ye kadar) sürdü mü; %50 civarı yazı-tura demektir.</div>
+    <h3>Tüm gün (kapanıştan kapanışa)</h3>` : ""}
     ${keys.length ? `<div class="tbl"><table><thead><tr><th>Olay</th><th class="r">n</th><th class="r">Ort. hareket</th><th class="r">Normal gün</th><th class="r">Kat</th><th class="r">Aralık / normal</th><th class="r">Yukarı</th><th class="r" title="Normal günün 2 katından büyük hareket">Büyük gün</th></tr></thead><tbody>${rows}</tbody></table></div>
       <details><summary>Son olay günleri (kapanıştan kapanışa)</summary>${det}</details>` : ""}
     <div class="note">Hareket = kapanıştan kapanışa mutlak değişim; aralık = (yüksek − düşük) ÷ önceki kapanış. FOMC: 2021'den beri, diğerleri 2014'ten beri.

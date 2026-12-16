@@ -86,6 +86,19 @@ EVENT_TYPES = {
 # Sınıflandırma sırası önemli: önce FOMC (ör. "FOMC Meeting Minutes" FOMC kararı DEĞİLDİR, ayrıca ele alınır)
 EVENT_ORDER = ["FOMC", "CPI", "NFP", "PPI", "PCE", "GDP", "RETAIL"]
 
+# Resmi BLS yayın takvimi (bls.gov/schedule/news_release, Aralık 2026). FRED tarihleriyle birleştirilir.
+SCHEDULED = {
+    "NFP": ["2026-11-06", "2026-12-04", "2027-01-08", "2027-02-05", "2027-03-05", "2027-04-02", "2027-05-07",
+            "2027-06-04", "2027-07-02", "2027-08-06", "2027-09-03", "2027-10-08", "2027-11-05", "2027-12-03"],
+    "CPI": ["2026-11-10", "2026-12-10", "2027-01-13", "2027-02-11", "2027-03-10", "2027-04-13", "2027-05-12",
+            "2027-06-10", "2027-07-14", "2027-08-11", "2027-09-14", "2027-10-14", "2027-11-10", "2027-12-10"],
+    "PPI": ["2026-11-13", "2026-12-15", "2027-01-14", "2027-02-12", "2027-03-12", "2027-04-14", "2027-05-13",
+            "2027-06-11", "2027-07-15", "2027-08-10", "2027-09-10", "2027-10-15", "2027-11-12", "2027-12-15"],
+}
+
+# Fed funds futures (CBOT) ay kodları — Yahoo sembolü: ZQ{kod}{yy}.CBT
+FUT_MONTH_CODES = "FGHJKMNQUVXZ"
+
 # Bu olaylar günü "yüksek riskli" yapar
 TIER1 = {"FOMC", "CPI", "NFP"}
 

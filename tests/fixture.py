@@ -94,7 +94,17 @@ def fake_data():
         {"title": "FOMC Meeting Minutes", "country": "USD", "date": "2026-12-17T14:00:00-05:00", "impact": "High", "forecast": "", "previous": ""},
         {"title": "Bank Holiday", "country": "USD", "date": "2026-12-18T00:00:00-05:00", "impact": "Holiday", "forecast": "", "previous": ""},
     ]
-    return {"daily": daily, "intraday": intr, "vol": vol, "macro": macro, "fred": fred, "events": ev, "calendar": cal}
+    hidx = pd.date_range("2024-12-01", "2026-12-16 06:00", freq="1h", tz=NY)
+    hidx = hidx[(hidx.weekday < 5) & (hidx.hour != 17)]
+    hourly = {}
+    for k, df in daily.items():
+        r = rng.normal(0, 0.003, len(hidx))
+        ev_boost = np.isin(hidx.strftime("%Y-%m-%d %H:%M"), [f"{d} 08:00" for d in ev["CPI"]] + [f"{d} 14:00" for d in ev["FOMC"]])
+        r = r * np.where(ev_boost, 3.0, 1.0)
+        c = float(df["Close"].iloc[-400]) * np.exp(np.cumsum(r)); o = np.r_[c[0], c[:-1]]
+        hourly[k] = pd.DataFrame({"Open": o, "High": np.maximum(o, c) * 1.001, "Low": np.minimum(o, c) * 0.999, "Close": c}, index=hidx)
+    zq = {(2026, 12): 96.37, (2027, 1): 96.38, (2027, 2): 96.45, (2027, 3): 96.52, (2027, 4): 96.60, (2027, 5): 96.66, (2027, 6): 96.70}
+    return {"daily": daily, "intraday": intr, "hourly": hourly, "zq": zq, "vol": vol, "macro": macro, "fred": fred, "events": ev, "calendar": cal}
 
 
 if __name__ == "__main__":

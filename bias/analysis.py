@@ -467,3 +467,96 @@ def fed_section(fred, today):
         out["read2y"] = ("2 yıllık ufukta indirim yönlü" if sp2 < -25 else
                          "2 yıllık ufukta artırım yönlü" if sp2 > 25 else "2 yıllık ufukta yatay")
     return out
+
+
+# ================================================================ Haber anı tepkisi (saatlik veri)
+def event_reaction(h, dates, hhmm, today, window_h=2):
+    """Olay saatini içeren bardan başlayarak `window_h` saatlik pencerede hareket + gün sonuna devam.
+    h: saatlik barlar (NY saatinde, bar başlangıç zamanı). Aynı saat penceresi olay olmayan günlerde baz alınır."""
+    h = h[h.index.date < today]
+    if len(h) < 200:
+        return {"n": 0}
+    hh, mm = (int(x) for x in hhmm.split(":"))
+    ev = set(dates)
+    rows = []
+    for d, g in h.groupby(h.index.date):
+        if d.weekday() >= 5:
+            continue
+        T = pd.Timestamp(datetime(d.year, d.month, d.day, hh, mm), tz=NY)
+        starts = g.index
+        k = starts.searchsorted(T, side="right") - 1
+        if k < 0 or (T - starts[k]) >= pd.Timedelta(hours=1):
+            continue
+        b0 = starts[k]
+        w = g[(starts >= b0) & (starts < b0 + pd.Timedelta(hours=window_h))]
+        if len(w) < window_h:
+            continue
+        pre, post = float(g["Open"].iloc[k]), float(w["Close"].iloc[-1])
+        wend = b0 + pd.Timedelta(hours=window_h)
+        rest = g[(starts >= wend) & (starts.hour < 17)]
+        eod = float(rest["Close"].iloc[-1]) if len(rest) else None
+        rows.append({"ev": d.isoformat() in ev, "move": post / pre - 1,
+                     "rng": (float(w["High"].max()) - float(w["Low"].min())) / pre,
+                     "after": (eod / post - 1) if eod else None})
+    if not rows:
+        return {"n": 0}
+    df = pd.DataFrame(rows)
+    E, B = df[df.ev], df[~df.ev]
+    if len(E) < 5 or len(B) < 30:
+        return {"n": int(len(E))}
+    cont = E.dropna(subset=["after"])
+    cont = cont[(cont.move != 0) & (cont.after != 0)]
+    return {"n": int(len(E)), "window_h": window_h, "from": min(h.index.date).isoformat(),
+            "absmean": r2(E.move.abs().mean() * 100, 2), "base_absmean": r2(B.move.abs().mean() * 100, 2),
+            "ratio": r2(E.move.abs().mean() / B.move.abs().mean(), 2),
+            "range": r2(E.rng.mean() * 100, 2), "base_range": r2(B.rng.mean() * 100, 2),
+            "up": r2((E.move > 0).mean() * 100, 0),
+            "continue": r2((np.sign(cont.move) == np.sign(cont.after)).mean() * 100, 0) if len(cont) >= 5 else None,
+            "n_cont": int(len(cont))}
+
+
+# ================================================================ Fed funds futures (FedWatch yöntemi)
+def _next_month(y, m):
+    return (y + 1, 1) if m == 12 else (y, m + 1)
+
+
+def fed_futures(prices, effr, today, n_meetings=4):
+    """prices: {(yıl, ay): kontrat fiyatı}. FedWatch mantığı: ay ortalaması = 100 − fiyat;
+    toplantı ayında, karar sonrası oranı ay ortalamasından ayrıştır. Karar ayın sonuna yakınsa
+    (sonrasında <7 gün) bir sonraki ayın kontratı kullanılır."""
+    import calendar
+    out, pre = [], effr
+    for ds, sep in sorted(FOMC_DECISIONS.items()):
+        d = date.fromisoformat(ds)
+        if d < today:
+            continue
+        if len(out) >= n_meetings:
+            break
+        e = d + timedelta(days=1)  # yeni oran ertesi gün geçerli
+        n = calendar.monthrange(d.year, d.month)[1]
+        days_after = n - e.day + 1 if e.month == d.month else 0
+        if days_after < 7:
+            p = prices.get(_next_month(d.year, d.month))
+            if p is None:
+                break
+            post = 100 - p
+        else:
+            p = prices.get((d.year, d.month))
+            if p is None:
+                break
+            avg, d1 = 100 - p, e.day - 1
+            post = (avg * n - pre * d1) / (n - d1)
+        chg = (post - pre) * 100
+        steps = chg / 25
+        if abs(steps) < 0.1:
+            txt = "Değişiklik beklenmiyor"
+        elif abs(steps) < 1:
+            txt = f"%{abs(steps) * 100:.0f} olasılıkla 25 bp {'indirim' if steps < 0 else 'artırım'}"
+        else:
+            extra = abs(steps) - 1
+            txt = (f"25 bp {'indirim' if steps < 0 else 'artırım'} fiyatlı"
+                   + (f", %{extra * 100:.0f} olasılıkla 50 bp" if extra >= 0.1 else ""))
+        out.append({"date": ds, "sep": sep, "rate": r2(post, 3), "chg_bp": r2(chg, 1),
+                    "cum_bp": r2((post - effr) * 100, 1), "text": txt})
+        pre = post
+    return out

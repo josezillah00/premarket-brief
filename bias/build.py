@@ -13,8 +13,9 @@ from pathlib import Path
 
 from . import analysis as A
 from . import sources as S
-from .config import (EVENT_ORDER, EVENT_TYPES, FOMC_DECISIONS, FRED_SERIES, INSTRUMENTS, MACRO_YAHOO,
-                     MONTHS_TR, NY, REGIME_SINCE, SEASONAL_YEARS, STATS_SINCE, TIER1, WEEKDAYS_TR)
+from .config import (EVENT_ORDER, EVENT_TYPES, FOMC_DECISIONS, FRED_SERIES, FUT_MONTH_CODES, INSTRUMENTS,
+                     MACRO_YAHOO, MONTHS_TR, NY, REGIME_SINCE, SCHEDULED, SEASONAL_YEARS, STATS_SINCE, TIER1,
+                     WEEKDAYS_TR)
 
 log = logging.getLogger("bias")
 ROOT = Path(__file__).resolve().parent.parent
@@ -39,12 +40,14 @@ class Ctx:
             return None
 
 
-def fetch_all(ctx, api_key):
-    data = {"daily": {}, "intraday": {}, "vol": {}, "macro": {}, "fred": {}, "events": {}, "calendar": []}
+def fetch_all(ctx, api_key, today):
+    data = {"daily": {}, "intraday": {}, "hourly": {}, "vol": {}, "macro": {}, "fred": {}, "events": {},
+            "calendar": [], "zq": {}}
     for k, cfg in INSTRUMENTS.items():
         df = ctx.run(f"Yahoo {cfg['yahoo']}", S.yahoo_daily, cfg["yahoo"])
         data["daily"][k] = df
         data["intraday"][k] = ctx.run(f"Yahoo {cfg['yahoo']} 15m", S.yahoo_intraday, cfg["yahoo"])
+        data["hourly"][k] = ctx.run(f"Yahoo {cfg['yahoo']} 1h", S.yahoo_intraday, cfg["yahoo"], "60m", "730d", "2y")
     for name, (ysym, fsid) in MACRO_YAHOO.items():
         df = ctx.run(f"Yahoo {ysym}", S.yahoo_daily, ysym)
         s = df["Close"] if df is not None else None
@@ -71,7 +74,18 @@ def fetch_all(ctx, api_key):
             rid = EVENT_TYPES[k]["fred_release"]
             if rid:
                 data["events"][k] = ctx.run(f"FRED takvim {k}", S.fred_release_dates, rid, api_key)
+    for k, extra in SCHEDULED.items():
+        data["events"][k] = sorted(set(data["events"].get(k) or []) | set(extra))
     data["events"]["FOMC"] = sorted(FOMC_DECISIONS)
+    # Fed funds futures: önümüzdeki 7 ayın kontratları
+    y, m = today.year, today.month
+    start = (today - timedelta(days=20)).isoformat()
+    for _ in range(7):
+        sym = f"ZQ{FUT_MONTH_CODES[m - 1]}{y % 100:02d}.CBT"
+        p = ctx.run(f"Yahoo {sym}", S.yahoo_last, sym, start)
+        if p is not None and 90 < p < 100:
+            data["zq"][(y, m)] = p
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return data
 
 
@@ -94,7 +108,7 @@ def build_calendar(raw, events, today):
     status = A.market_status(today)
     # Takvimde olmayan haftalar için FRED'in planlı yayın tarihleri + FOMC
     upcoming = []
-    horizon = (today + timedelta(days=35)).isoformat()
+    horizon = (today + timedelta(days=45)).isoformat()
     seen = {(r["date"], r["kind"]) for r in rows if r["kind"]}
     for k, dates in events.items():
         if not dates:
@@ -122,7 +136,7 @@ def build_calendar(raw, events, today):
             "has_feed": bool(raw)}
 
 
-def build_events(daily, events, today):
+def build_events(daily, events, today, hourly=None):
     out = {}
     for k in EVENT_ORDER:
         dates = events.get(k)
@@ -133,7 +147,12 @@ def build_events(daily, events, today):
         for inst, df in daily.items():
             if df is not None:
                 per[inst] = A.event_study(A.before(df, today), dates, since)
-        out[k] = {"name": EVENT_TYPES[k]["name"], "time": EVENT_TYPES[k]["time"], "since": since, "stats": per}
+        react = {}
+        for inst, h in (hourly or {}).items():
+            if h is not None:
+                react[inst] = A.event_reaction(h, dates, EVENT_TYPES[k]["time"], today)
+        out[k] = {"name": EVENT_TYPES[k]["name"], "time": EVENT_TYPES[k]["time"], "since": since, "stats": per,
+                  "reaction": react}
     return out
 
 
@@ -217,7 +236,7 @@ def build(today=None, data=None, api_key=None):
             today += timedelta(days=1)
     ctx = Ctx()
     if data is None:
-        data = fetch_all(ctx, api_key)
+        data = fetch_all(ctx, api_key, today)
     b = {"version": 1, "generated_at": now.isoformat(timespec="minutes"), "date": today.isoformat(),
          "weekday": WEEKDAYS_TR[today.weekday()],
          "date_text": f"{today.day} {MONTHS_TR[today.month - 1]} {today.year}, {WEEKDAYS_TR[today.weekday()]}",
@@ -243,7 +262,10 @@ def build(today=None, data=None, api_key=None):
         if df is not None:
             b["seasonality"][k] = section(ctx, f"sezonsallık {k}", A.seasonality, df, today, SEASONAL_YEARS)
     b["fed"] = section(ctx, "fed", A.fed_section, data["fred"], today)
-    b["events"] = section(ctx, "olay istatistikleri", build_events, data["daily"], data["events"], today)
+    if b["fed"] and b["fed"].get("effr") is not None and data.get("zq"):
+        b["fed"]["futures"] = section(ctx, "fed futures", A.fed_futures, data["zq"], b["fed"]["effr"], today)
+    b["events"] = section(ctx, "olay istatistikleri", build_events, data["daily"], data["events"], today,
+                          data.get("hourly"))
     b["summary"] = section(ctx, "özet", build_summary, b) or []
     b["instruments"] = {k: v["name"] for k, v in INSTRUMENTS.items()}
     b["status"] = {"sources": ctx.sources, "errors": ctx.errors}

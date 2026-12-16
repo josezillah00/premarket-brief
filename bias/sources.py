@@ -63,19 +63,19 @@ def _yahoo_chart(symbol, interval, start=None, range_=None):
     return pd.DataFrame({"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["close"]}, index=idx)
 
 
-def yahoo_daily(symbol, start="2006-01-01"):
+def yahoo_daily(symbol, start="2006-01-01", min_rows=50):
     df = None
     try:
         import yfinance as yf
         df = yf.Ticker(symbol).history(start=start, interval="1d", auto_adjust=False, actions=False)
     except Exception as e:  # noqa: BLE001
         log.warning("yfinance %s: %s", symbol, e)
-    if df is None or len(df) < 50:
+    if df is None or len(df) < min_rows:
         df = _yahoo_chart(symbol, "1d", start=start)
     return _clean_daily(df)
 
 
-def yahoo_intraday(symbol, interval="15m", period="5d"):
+def yahoo_intraday(symbol, interval="15m", period="5d", chart_range=None):
     """Gün içi barlar, index New York saatinde (tz-aware), bar başlangıç zamanı."""
     df = None
     try:
@@ -85,7 +85,7 @@ def yahoo_intraday(symbol, interval="15m", period="5d"):
     except Exception as e:  # noqa: BLE001
         log.warning("yfinance intraday %s: %s", symbol, e)
     if df is None or len(df) < 20:
-        df = _yahoo_chart(symbol, interval, range_=period)
+        df = _yahoo_chart(symbol, interval, range_=chart_range or period)
     df = df[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce").dropna()
     idx = pd.DatetimeIndex(df.index)
     idx = idx.tz_localize("UTC") if idx.tz is None else idx
@@ -94,6 +94,12 @@ def yahoo_intraday(symbol, interval="15m", period="5d"):
     if len(df) < 10:
         raise ValueError("gün içi veri yetersiz")
     return df
+
+
+def yahoo_last(symbol, start):
+    """Son kapanış (ör. vadeli kontrat fiyatı)."""
+    df = yahoo_daily(symbol, start=start, min_rows=3)
+    return float(df["Close"].iloc[-1])
 
 
 # ---------------------------------------------------------------- FRED
