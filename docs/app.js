@@ -92,7 +92,9 @@ function renderBanner() {
   const b = $("banner"), msgs = [];
   let kind = "info";
   if (D.sample) { msgs.push("ÖRNEK VERİ — bu sayfa rastgele üretilmiş test verisiyle doldu; gerçek rakamlar değildir."); kind = "warn"; }
-  if (IS_LATEST && D.date !== nyParts().date && !D.sample) { msgs.push(`Bu brifing ${D.date} tarihli; bugünkü çalışma henüz yapılmadı veya başarısız oldu.`); kind = "warn"; }
+  const todayNy = nyParts().date;
+  if (IS_LATEST && D.date < todayNy && !D.sample && ![0, 6].includes(new Date(todayNy + "T12:00:00Z").getUTCDay())) { msgs.push(`Bu brifing ${D.date} tarihli; bugünkü çalışma henüz yapılmadı veya başarısız oldu.`); kind = "warn"; }
+  if (IS_LATEST && D.date > todayNy) msgs.push(`Bu, ${D.date_text} için önceden hazırlanmış brifing.`);
   if (!IS_LATEST) msgs.push(`Arşiv görünümü: ${D.date_text}`);
   const st = D.calendar?.status;
   if (st && st.status !== "open") msgs.push(st.text);

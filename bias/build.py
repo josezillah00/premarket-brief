@@ -210,7 +210,11 @@ def build_summary(b):
 
 def build(today=None, data=None, api_key=None):
     now = datetime.now(NY)
-    today = today or now.date()
+    if today is None:
+        # 17:00 NY sonrası (CME seans kapanışı) bir sonraki işlem gününün brifingi hazırlanır
+        today = now.date() + (timedelta(days=1) if now.hour >= 17 else timedelta(0))
+        while today.weekday() >= 5:
+            today += timedelta(days=1)
     ctx = Ctx()
     if data is None:
         data = fetch_all(ctx, api_key)
