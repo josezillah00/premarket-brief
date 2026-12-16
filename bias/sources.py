@@ -97,9 +97,36 @@ def yahoo_intraday(symbol, interval="15m", period="5d"):
 
 
 # ---------------------------------------------------------------- FRED
-def fred_series(series_id, start="2006-01-01"):
-    """Anahtarsız FRED CSV. Index = tarih, değerler float."""
-    r = _get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series_id, "cosd": start})
+_FRED = {"csv_dead": False}
+
+
+def _fred_api_series(series_id, api_key, start):
+    r = _get("https://api.stlouisfed.org/fred/series/observations", timeout=30, tries=2, params={
+        "series_id": series_id, "api_key": api_key, "file_type": "json", "observation_start": start})
+    obs = r.json().get("observations", [])
+    s = pd.Series(pd.to_numeric([o.get("value") for o in obs], errors="coerce"),
+                  index=pd.to_datetime([o.get("date") for o in obs], errors="coerce"), name=series_id)
+    s = s[s.index.notna()].dropna().sort_index()
+    if s.empty:
+        raise ValueError(f"FRED API {series_id}: boş")
+    return s
+
+
+def fred_series(series_id, start="2006-01-01", api_key=None):
+    """FRED serisi. Anahtar varsa resmi API, yoksa CSV. Index = tarih, değerler float."""
+    if api_key:
+        try:
+            return _fred_api_series(series_id, api_key, start)
+        except Exception as e:  # noqa: BLE001
+            log.warning("FRED API %s: %s — CSV deneniyor", series_id, e)
+    if _FRED["csv_dead"]:
+        raise RuntimeError("FRED CSV erişilemiyor (önceki istek zaman aşımına uğradı)")
+    try:
+        r = _get("https://fred.stlouisfed.org/graph/fredgraph.csv", timeout=20, tries=1,
+                 params={"id": series_id, "cosd": start})
+    except Exception:
+        _FRED["csv_dead"] = True
+        raise
     df = pd.read_csv(io.StringIO(r.text))
     if df.shape[1] < 2:
         raise ValueError(f"FRED {series_id}: beklenmeyen format")

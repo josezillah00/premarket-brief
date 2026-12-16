@@ -49,14 +49,21 @@ def fetch_all(ctx, api_key):
         df = ctx.run(f"Yahoo {ysym}", S.yahoo_daily, ysym)
         s = df["Close"] if df is not None else None
         if s is None and fsid:
-            s = ctx.run(f"FRED {fsid}", S.fred_series, fsid)
+            s = ctx.run(f"FRED {fsid}", S.fred_series, fsid, api_key=api_key)
         data["macro"][name] = s
     for k, cfg in INSTRUMENTS.items():
         data["vol"][k] = data["macro"].get(cfg["vol_name"])
         if data["vol"][k] is None:
-            data["vol"][k] = ctx.run(f"FRED {cfg['vol_fred']}", S.fred_series, cfg["vol_fred"])
+            data["vol"][k] = ctx.run(f"FRED {cfg['vol_fred']}", S.fred_series, cfg["vol_fred"], api_key=api_key)
     for sid in FRED_SERIES:
-        data["fred"][sid] = ctx.run(f"FRED {sid}", S.fred_series, sid)
+        data["fred"][sid] = ctx.run(f"FRED {sid}", S.fred_series, sid, api_key=api_key)
+    # FRED gelmezse faizler için Yahoo yedeği (değerler yüzde cinsinden)
+    for sid, ysym in (("DGS10", "^TNX"), ("DTB3", "^IRX"), ("DGS2", "2YY=F")):
+        if data["fred"].get(sid) is None:
+            df = ctx.run(f"Yahoo {ysym} (yedek {sid})", S.yahoo_daily, ysym, "2015-01-01")
+            if df is not None:
+                s = df["Close"]
+                data["fred"][sid] = s / 10 if s.iloc[-250:].median() > 20 else s
     cal = ctx.run("Forex Factory takvim", S.ff_calendar, "thisweek")
     data["calendar"] = cal or []
     if api_key:
