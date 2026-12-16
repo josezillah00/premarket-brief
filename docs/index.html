@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pre-Market Brief</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 rx=%224%22 fill=%22%235b9dff%22/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">◆</div>
+    <div>
+      <div class="title">Pre-Market Brief</div>
+      <div class="sub" id="dateText">—</div>
+    </div>
+  </div>
+  <div class="top-right">
+    <div class="clock"><span class="lbl">New York</span><span id="nyClock">--:--:--</span></div>
+    <select id="archive" title="Geçmiş brifingler"></select>
+  </div>
+</header>
+
+<div id="banner" class="banner hidden"></div>
+
+<main id="app">
+  <section class="hero">
+    <div class="card hero-card" id="heroDay"></div>
+    <div class="card hero-card" id="heroRegime"></div>
+    <div class="card hero-card" id="heroNext"></div>
+  </section>
+
+  <section class="card" id="summaryCard">
+    <h2>Özet</h2>
+    <ul id="summary" class="summary"></ul>
+  </section>
+
+  <div class="tabs" id="instTabs"></div>
+
+  <div class="grid">
+    <section class="card span2" id="expectedCard"></section>
+    <section class="card" id="levelsCard"></section>
+    <section class="card" id="calendarCard"></section>
+    <section class="card" id="regimeCard"></section>
+    <section class="card" id="fedCard"></section>
+    <section class="card span2" id="seasonCard"></section>
+    <section class="card" id="macroCard"></section>
+    <section class="card span3" id="eventsCard"></section>
+  </div>
+
+  <section class="card" id="statusCard"></section>
+</main>
+
+<footer class="foot">
+  Veriler: Yahoo Finance, FRED (St. Louis Fed), Forex Factory takvimi, federalreserve.gov, nyse.com.
+  Tüm istatistikler geçmiş veriye dayanır; tahmin ya da yatırım tavsiyesi değildir.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+name: Daily brief
+
+on:
+  schedule:
+    # Hafta içi her saat 10:05–13:05 UTC => NY saatiyle kışın 05:05–08:05, yazın 06:05–09:05
+    # (en geç çalışma 08:30 verisinden önce/sonra brifingi tazeler; GitHub birkaç dakika gecikebilir)
+    - cron: "5 10-13 * * 1-5"
+    # Pazar akşamı (NY ~18–19:00): yeni haftanın ön izlemesi
+    - cron: "5 23 * * 0"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-brief
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements.txt
+
+      - name: Build brief
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+        run: python -m bias.build
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          if git diff --cached --quiet; then echo "değişiklik yok"; exit 0; fi
+          git commit -m "brief $(TZ=America/New_York date +%Y-%m-%d_%H%M)"
+          git pull --rebase
+          git push

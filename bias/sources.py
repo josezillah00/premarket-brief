@@ -1,0 +1,136 @@
+"""Veri kaynakları. Her fonksiyon ya temiz veri döndürür ya da exception fırlatır;
+hata yönetimi build.py'de yapılır (bir kaynak çökerse sadece ilgili bölüm boş kalır)."""
+import io
+import time
+import logging
+from datetime import datetime, timedelta, timezone
+
+import pandas as pd
+import requests
+
+from .config import NY
+
+log = logging.getLogger("bias.sources")
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+
+
+def _get(url, params=None, timeout=30, tries=3):
+    last = None
+    for i in range(tries):
+        try:
+            r = requests.get(url, params=params, headers={"User-Agent": UA}, timeout=timeout)
+            if r.status_code == 200:
+                return r
+            last = RuntimeError(f"HTTP {r.status_code}: {url}")
+        except requests.RequestException as e:
+            last = e
+        time.sleep(2 * (i + 1))
+    raise last
+
+
+# ---------------------------------------------------------------- Yahoo
+def _clean_daily(df):
+    if df is None or len(df) == 0:
+        raise ValueError("boş veri")
+    df = df.copy()
+    idx = pd.DatetimeIndex(df.index)
+    if idx.tz is not None:
+        idx = idx.tz_localize(None)
+    df.index = idx.normalize()
+    df = df[[c for c in ["Open", "High", "Low", "Close"] if c in df.columns]]
+    df = df.apply(pd.to_numeric, errors="coerce").dropna(subset=["Close"])
+    df = df[df["Close"] > 0]
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    if len(df) == 0:
+        raise ValueError("boş veri")
+    return df
+
+
+def _yahoo_chart(symbol, interval, start=None, range_=None):
+    """yfinance çalışmazsa doğrudan Yahoo chart API."""
+    params = {"interval": interval, "includePrePost": "true", "events": ""}
+    if range_:
+        params["range"] = range_
+    else:
+        p1 = int(pd.Timestamp(start, tz="UTC").timestamp())
+        params.update(period1=p1, period2=int(time.time()) + 86400)
+    r = _get(f"https://query1.finance.yahoo.com/v8/finance/chart/{symbol}", params=params)
+    res = r.json()["chart"]["result"][0]
+    tzname = res.get("meta", {}).get("exchangeTimezoneName", "America/New_York")
+    q = res["indicators"]["quote"][0]
+    idx = pd.to_datetime(res["timestamp"], unit="s", utc=True).tz_convert(tzname)
+    return pd.DataFrame({"Open": q["open"], "High": q["high"], "Low": q["low"], "Close": q["close"]}, index=idx)
+
+
+def yahoo_daily(symbol, start="2006-01-01"):
+    df = None
+    try:
+        import yfinance as yf
+        df = yf.Ticker(symbol).history(start=start, interval="1d", auto_adjust=False, actions=False)
+    except Exception as e:  # noqa: BLE001
+        log.warning("yfinance %s: %s", symbol, e)
+    if df is None or len(df) < 50:
+        df = _yahoo_chart(symbol, "1d", start=start)
+    return _clean_daily(df)
+
+
+def yahoo_intraday(symbol, interval="15m", period="5d"):
+    """Gün içi barlar, index New York saatinde (tz-aware), bar başlangıç zamanı."""
+    df = None
+    try:
+        import yfinance as yf
+        df = yf.Ticker(symbol).history(period=period, interval=interval, prepost=True,
+                                       auto_adjust=False, actions=False)
+    except Exception as e:  # noqa: BLE001
+        log.warning("yfinance intraday %s: %s", symbol, e)
+    if df is None or len(df) < 20:
+        df = _yahoo_chart(symbol, interval, range_=period)
+    df = df[["Open", "High", "Low", "Close"]].apply(pd.to_numeric, errors="coerce").dropna()
+    idx = pd.DatetimeIndex(df.index)
+    idx = idx.tz_localize("UTC") if idx.tz is None else idx
+    df.index = idx.tz_convert(NY)
+    df = df[~df.index.duplicated(keep="last")].sort_index()
+    if len(df) < 10:
+        raise ValueError("gün içi veri yetersiz")
+    return df
+
+
+# ---------------------------------------------------------------- FRED
+def fred_series(series_id, start="2006-01-01"):
+    """Anahtarsız FRED CSV. Index = tarih, değerler float."""
+    r = _get("https://fred.stlouisfed.org/graph/fredgraph.csv", params={"id": series_id, "cosd": start})
+    df = pd.read_csv(io.StringIO(r.text))
+    if df.shape[1] < 2:
+        raise ValueError(f"FRED {series_id}: beklenmeyen format")
+    s = pd.Series(pd.to_numeric(df.iloc[:, 1], errors="coerce").values,
+                  index=pd.to_datetime(df.iloc[:, 0], errors="coerce"), name=series_id)
+    s = s[s.index.notna()].dropna().sort_index()
+    if s.empty:
+        raise ValueError(f"FRED {series_id}: boş")
+    return s
+
+
+def fred_release_dates(release_id, api_key):
+    """Bir FRED yayınının geçmiş + planlanmış yayın tarihleri (YYYY-MM-DD listesi)."""
+    r = _get("https://api.stlouisfed.org/fred/release/dates", params={
+        "release_id": release_id, "api_key": api_key, "file_type": "json",
+        "realtime_start": "1776-07-04", "realtime_end": "9999-12-31",
+        "include_release_dates_with_no_data": "true", "sort_order": "asc", "limit": 10000,
+    })
+    dates = sorted({d["date"] for d in r.json().get("release_dates", [])})
+    # Güvenlik: günlük güncellenen yayınlar olay tarihi değildir (FOMC release'i gibi).
+    years = {d[:4] for d in dates if d >= "2014"}
+    per_year = len([d for d in dates if d >= "2014"]) / max(len(years), 1)
+    if per_year > 25:
+        raise ValueError(f"release {release_id} olay takvimi değil ({per_year:.0f}/yıl)")
+    return dates
+
+
+# ---------------------------------------------------------------- Forex Factory
+def ff_calendar(which="thisweek"):
+    r = _get(f"https://nfs.faireconomy.media/ff_calendar_{which}.json", tries=2)
+    data = r.json()
+    if not isinstance(data, list):
+        raise ValueError("takvim formatı beklenmedik")
+    return data
