@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import analysis as A
 from . import sources as S
-from .config import (EVENT_ORDER, EVENT_TYPES, FOMC_DECISIONS, FRED_SERIES, FUT_MONTH_CODES, INSTRUMENTS,
+from .config import (COT, EVENT_ORDER, EVENT_TYPES, FOMC_DECISIONS, FRED_SERIES, FUT_MONTH_CODES, INSTRUMENTS,
                      MACRO_YAHOO, MONTHS_TR, NY, REGIME_SINCE, SCHEDULED, SEASONAL_YEARS, STATS_SINCE, TIER1,
                      WEEKDAYS_TR)
 
@@ -42,7 +42,7 @@ class Ctx:
 
 def fetch_all(ctx, api_key, today):
     data = {"daily": {}, "intraday": {}, "hourly": {}, "vol": {}, "macro": {}, "fred": {}, "events": {},
-            "calendar": [], "zq": {}}
+            "calendar": [], "zq": {}, "cot": {}}
     for k, cfg in INSTRUMENTS.items():
         df = ctx.run(f"Yahoo {cfg['yahoo']}", S.yahoo_daily, cfg["yahoo"])
         data["daily"][k] = df
@@ -77,6 +77,8 @@ def fetch_all(ctx, api_key, today):
     for k, extra in SCHEDULED.items():
         data["events"][k] = sorted(set(data["events"].get(k) or []) | set(extra))
     data["events"]["FOMC"] = sorted(FOMC_DECISIONS)
+    for k, cfg in COT.items():
+        data["cot"][k] = ctx.run(f"CFTC COT {k}", S.cot_history, cfg["kind"], cfg["codes"])
     # Fed funds futures: önümüzdeki 7 ayın kontratları
     y, m = today.year, today.month
     start = (today - timedelta(days=20)).isoformat()
@@ -180,6 +182,37 @@ def build_snapshot(macro, fred):
     return rows
 
 
+def build_board(b):
+    """Basit okuma tablosu: her faktör için enstrüman başına Bullish / Bearish / Nötr."""
+    insts = list(INSTRUMENTS)
+    rows = []
+    reg = b.get("regime") or {}
+    if reg.get("label"):
+        rv = {"Risk-On": 1, "Risk-Off": -1}.get(reg["label"], 0)
+        rows.append({"key": "regime", "name": "Makro ortam",
+                     "cells": {k: ({"v": rv, "why": f"{reg['label']} ({reg['score']:+d}/{reg['max']})"} if k != "GC"
+                                   else {"v": None, "why": "Altına doğrudan uygulanmaz"}) for k in insts}})
+    fv = (b.get("fed") or {}).get("verdict")
+    if fv:
+        rows.append({"key": "fed", "name": "Fed", "cells": {k: {"v": fv["verdict"], "why": f"Fed tonu {fv['tone']}"}
+                                                           for k in insts}})
+    cot = b.get("cot") or {}
+    if cot:
+        rows.append({"key": "cot", "name": "Kurumsallar (COT)",
+                     "cells": {k: ({"v": cot[k]["verdict"], "why": f"endeks {cot[k]['main']['index']:.0f}/100, 4 hafta "
+                                    + f"{cot[k]['main']['chg4'] or 0:+,}".replace(",", ".") + " kontrat"}
+                                   if cot.get(k) else {"v": None, "why": "veri yok"}) for k in insts}})
+    sz = b.get("seasonality") or {}
+    cells = {}
+    for k in insts:
+        v, why = A.seasonal_verdict((sz.get(k) or {}).get("forward"))
+        cells[k] = {"v": v if why else None, "why": why or "veri yok"}
+    rows.append({"key": "season", "name": "Sezonsallık (20 gün)", "cells": cells})
+    tally = {k: {"bull": sum(1 for r in rows if r["cells"][k]["v"] == 1),
+                 "bear": sum(1 for r in rows if r["cells"][k]["v"] == -1)} for k in insts}
+    return {"rows": rows, "tally": tally}
+
+
 def build_summary(b):
     out = []
     cal, reg, exp, ev = b.get("calendar"), b.get("regime"), b.get("expected") or {}, b.get("events") or {}
@@ -218,6 +251,11 @@ def build_summary(b):
         out.append(f"NQ beklenen günlük hareket ±%{e['sigma_pct']:.2f} ≈ ±{e['sigma_pts']:.0f} puan "
                    f"({e['iv_name']} {e['iv']:.1f}).")
     fed = b.get("fed") or {}
+    if fed.get("verdict"):
+        out.append(fed["verdict"]["text"])
+    c = (b.get("cot") or {}).get("NQ")
+    if c:
+        out.append(f"COT ({c['date']}): {c['text']}")
     nx = fed.get("next")
     if nx:
         if nx["days"] == 0:
@@ -260,10 +298,22 @@ def build(today=None, data=None, api_key=None):
         if df is not None or intr is not None:
             b["levels"][k] = section(ctx, f"seviyeler {k}", A.key_levels, intr, df, today, cfg)
         if df is not None:
-            b["seasonality"][k] = section(ctx, f"sezonsallık {k}", A.seasonality, df, today, SEASONAL_YEARS)
+            sz = section(ctx, f"sezonsallık {k}", A.seasonality, df, today, SEASONAL_YEARS)
+            if sz is not None:
+                sz.pop("curve", None)
+                sz["fan"] = section(ctx, f"sezon yolu {k}", A.seasonal_fan, df, today, SEASONAL_YEARS)
+                sz["heat"] = section(ctx, f"ısı haritası {k}", A.seasonal_heat, df, today, SEASONAL_YEARS)
+            b["seasonality"][k] = sz
     b["fed"] = section(ctx, "fed", A.fed_section, data["fred"], today)
     if b["fed"] and b["fed"].get("effr") is not None and data.get("zq"):
         b["fed"]["futures"] = section(ctx, "fed futures", A.fed_futures, data["zq"], b["fed"]["effr"], today)
+    if b["fed"]:
+        b["fed"]["verdict"] = section(ctx, "fed kararı", A.fed_verdict, b["fed"], data["fred"].get("DGS2"), today)
+    b["cot"] = {}
+    for k, rows in (data.get("cot") or {}).items():
+        if rows:
+            b["cot"][k] = section(ctx, f"COT {k}", A.cot_section, rows, COT[k], k)
+    b["board"] = section(ctx, "basit okuma", build_board, b)
     b["events"] = section(ctx, "olay istatistikleri", build_events, data["daily"], data["events"], today,
                           data.get("hourly"))
     b["summary"] = section(ctx, "özet", build_summary, b) or []

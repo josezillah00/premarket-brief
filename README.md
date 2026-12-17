@@ -11,6 +11,9 @@ NQ, ES ve altın (GC) için her sabah otomatik üretilen makro brifing. Saatler 
 - **Sezonsallık:** Bu ayın 15 yıllık ortalaması (yıl yıl), haftanın günü etkisi, sonraki 5/20 işlem günü, yıllık sezonsal eğri.
 - **Haber günü istatistikleri:** FOMC, CPI, NFP, PPI, PCE, GDP ve perakende satış günlerinde normal güne göre kaç kat hareket olduğu.
 
+- **Basit okuma:** Her enstrüman için Makro / Fed / Kurumsallar (COT) / Sezonsallık satırlarında Bullish–Bearish–Nötr ve tek cümlelik gerekçe.
+- **Kurumsallar (COT):** CFTC'nin haftalık raporundan kurumsal fonların ve hedge fonların pozisyonu, 3 yıllık endeks ve sade Türkçe açıklama.
+
 Hiçbir bölüm "al/sat" demez; her sayının arkasında örnek sayısı (n) ve tarih aralığı yazar.
 
 ## Kurulum (bir kez, ~10 dakika)
@@ -25,6 +28,11 @@ Hiçbir bölüm "al/sat" demez; her sayının arkasında örnek sayısı (n) ve 
    Bittiğinde site `https://KULLANICI-ADIN.github.io/REPO-ADI/` adresinde açılır (ilk yayın birkaç dakika sürebilir).
 
 Sonrasında hafta içi her sabah kendiliğinden güncellenir. Ayrıca pazar akşamı haftanın ön izlemesi üretilir. Geçmiş brifingler sağ üstteki menüden açılabilir.
+
+## TradingView indikatörü (canlı seviyeler)
+`tradingview/premarket_levels.pine` sitedeki σ bantlarını, PDH/PDL, PWH/PWL, Asya/Londra aralıklarını ve gece yarısı açılışını kendi grafiğinde canlı çizer.
+TradingView → alttaki **Pine Editor** → dosyanın içeriğini yapıştır → **Add to chart**. NQ/ES/GC'de volatilite endeksi otomatik seçilir (VXN/VIX/GVZ). 1 saatlik ve altı grafiklerde kullan.
+Not: σ, önceki günün kapanmış volatilite değeriyle hesaplanır; 18:00–24:00 arası bir önceki günün değeri görünebilir, gece yarısından itibaren siteyle aynıdır.
 
 ## Notlar
 - Veriler: Yahoo Finance (fiyat, VIX ailesi), FRED (faizler, yayın takvimi), Forex Factory haftalık takvim beslemesi, federalreserve.gov (FOMC tarihleri), nyse.com (tatiller). FOMC ve NYSE tarihleri `bias/config.py` içinde; 2028 takvimi açıklanınca oraya eklenmeli.

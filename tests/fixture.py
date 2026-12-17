@@ -104,7 +104,17 @@ def fake_data():
         c = float(df["Close"].iloc[-400]) * np.exp(np.cumsum(r)); o = np.r_[c[0], c[:-1]]
         hourly[k] = pd.DataFrame({"Open": o, "High": np.maximum(o, c) * 1.001, "Low": np.minimum(o, c) * 0.999, "Close": c}, index=hidx)
     zq = {(2026, 12): 96.37, (2027, 1): 96.38, (2027, 2): 96.45, (2027, 3): 96.52, (2027, 4): 96.60, (2027, 5): 96.66, (2027, 6): 96.70}
-    return {"daily": daily, "intraday": intr, "hourly": hourly, "zq": zq, "vol": vol, "macro": macro, "fred": fred, "events": ev, "calendar": cal}
+    def cot_rows(fields):
+        out = []
+        for i, d in enumerate(pd.date_range("2023-09-05", "2026-12-15", freq="W-TUE")):
+            r = {"report_date_as_yyyy_mm_dd": d.strftime("%Y-%m-%dT00:00:00.000"), "open_interest_all": "300000"}
+            for j, f in enumerate(fields):
+                r[f] = str(int(60000 + 30000 * np.sin(i / 9 + j) + rng.normal(0, 4000) + (40000 if j % 2 == 0 else 0)))
+            out.append(r)
+        return out
+    from bias.config import COT
+    cot = {k: cot_rows([c["main"][0], c["main"][1], c["second"][0], c["second"][1]]) for k, c in COT.items()}
+    return {"daily": daily, "intraday": intr, "hourly": hourly, "zq": zq, "cot": cot, "vol": vol, "macro": macro, "fred": fred, "events": ev, "calendar": cal}
 
 
 if __name__ == "__main__":

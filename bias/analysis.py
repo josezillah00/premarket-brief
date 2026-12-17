@@ -560,3 +560,133 @@ def fed_futures(prices, effr, today, n_meetings=4):
                     "cum_bp": r2((post - effr) * 100, 1), "text": txt})
         pre = post
     return out
+
+
+# ================================================================ COT (kurumsal pozisyonlar)
+def _verdict_word(v):
+    return {1: "Bullish", -1: "Bearish", 0: "Nötr"}.get(v, "—")
+
+
+def cot_section(rows, cfg, inst_name):
+    """rows: haftalık COT kayıtları (eski → yeni). Ana grup için net pozisyon, 3 yıllık COT endeksi (0-100),
+    1 ve 4 haftalık değişim; basit karar ve Türkçe açıklama."""
+    def num(r, k):
+        try:
+            return float(r.get(k) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    dates = [r["report_date_as_yyyy_mm_dd"][:10] for r in rows]
+    oi = np.array([num(r, "open_interest_all") for r in rows])
+
+    def group(fields):
+        lk, sk, name = fields
+        net = np.array([num(r, lk) - num(r, sk) for r in rows])
+        w = net[-156:]
+        lo, hi = w.min(), w.max()
+        idx = (net[-1] - lo) / (hi - lo) * 100 if hi > lo else 50.0
+        return {"name": name, "long": int(num(rows[-1], lk)), "short": int(num(rows[-1], sk)),
+                "net": int(net[-1]), "net_pct_oi": r2(net[-1] / oi[-1] * 100, 1) if oi[-1] else None,
+                "chg1": int(net[-1] - net[-2]) if len(net) > 1 else None,
+                "chg4": int(net[-1] - net[-5]) if len(net) > 4 else None,
+                "index": r2(idx, 0), "trail": [int(x) for x in net[-26:]]}
+
+    main, second = group(cfg["main"]), group(cfg["second"])
+    i, c4 = main["index"], main["chg4"] or 0
+    v = 1 if (i >= 60 and c4 > 0) else -1 if (i <= 40 and c4 < 0) else 0
+    side = "net uzun (alıcı)" if main["net"] > 0 else "net kısa (satıcı)"
+    trend = "artırıyor" if c4 > 0 else "azaltıyor" if c4 < 0 else "değiştirmiyor"
+    lvl = ("son 3 yılın en yüksek bölgesinde" if i >= 80 else "ortalamanın üstünde" if i >= 60 else
+           "son 3 yılın en düşük bölgesinde" if i <= 20 else "ortalamanın altında" if i <= 40 else "orta seviyede")
+    text = (f"{main['name']} {inst_name} için {side}. Pozisyonları {lvl} (endeks {i:.0f}/100) "
+            f"ve son 4 haftada {'pozisyonu ' if c4 else ''}{trend}.")
+    warn = None
+    if i >= 90:
+        warn = "Aşırı kalabalık uzun pozisyon: tarihsel olarak burada yeni alıcı azalır, ters dönüş riski artar."
+    elif i <= 10:
+        warn = "Aşırı kısa pozisyon: kısa kapatma (short squeeze) kaynaklı sert yükseliş riski artar."
+    return {"date": dates[-1], "dates": dates[-26:], "verdict": v, "verdict_word": _verdict_word(v), "text": text,
+            "warn": warn, "main": main, "second": second, "oi": int(oi[-1])}
+
+
+# ================================================================ Fed: basit karar
+def fed_verdict(fed, y2_series, today):
+    """Şahin (faiz artışı yönlü) = hisse ve altın için Bearish; güvercin = Bullish."""
+    lvl, src = None, None
+    fut = fed.get("futures") or []
+    if fut:
+        horizon = [m for m in fut if (date.fromisoformat(m["date"]) - today).days <= 190]
+        if horizon:
+            lvl, src = horizon[-1]["cum_bp"], f"futures, {len(horizon)} toplantı"
+    if lvl is None and fed.get("spread2y_bp") is not None:
+        lvl, src = fed["spread2y_bp"] / 2, "2Y faiz farkı"
+    shift = None
+    if y2_series is not None and len(y2_series.dropna()) > 6:
+        s = before(y2_series.dropna(), today + timedelta(days=1))
+        shift = r2((float(s.iloc[-1]) - float(s.iloc[-6])) * 100, 0)
+    if lvl is None:
+        return None
+    a = 1 if lvl > 15 else -1 if lvl < -15 else 0
+    b = 0 if shift is None else (1 if shift > 10 else -1 if shift < -10 else 0)
+    hawk = a + b
+    tone = "Şahin" if hawk >= 1 else "Güvercin" if hawk <= -1 else "Nötr"
+    v = -1 if hawk >= 1 else 1 if hawk <= -1 else 0
+    move = ("faiz artışı" if lvl > 0 else "faiz indirimi")
+    t1 = (f"Piyasa önümüzdeki ~6 ayda {abs(lvl):.0f} bp {move} fiyatlıyor" if abs(lvl) >= 5
+          else "Piyasa yakın vadede faiz değişikliği beklemiyor")
+    t2 = ("" if shift is None or abs(shift) <= 10 else
+          f"; son 1 haftada 2Y faiz {shift:+.0f} bp ile {'daha şahin' if shift > 0 else 'daha güvercin'} hale geldi")
+    eff = {-1: "hisseler ve altın için baskı (Bearish)", 1: "hisseler ve altın için destek (Bullish)",
+           0: "belirgin bir baskı ya da destek yok"}[v]
+    return {"tone": tone, "verdict": v, "verdict_word": _verdict_word(v), "level_bp": r2(lvl, 0),
+            "shift_bp": shift, "source": src, "text": f"{t1}{t2}. Fed tonu: {tone} → {eff}."}
+
+
+# ================================================================ Sezonsallık: ileri bakış + ısı haritası
+def seasonal_fan(df, today, years, horizon=30):
+    c = before(df, today)["Close"]
+    arr, paths = c.to_numpy(), []
+    for y in range(today.year - years, today.year):
+        try:
+            anchor = pd.Timestamp(date(y, today.month, min(today.day, 28 if today.month == 2 else today.day)))
+        except ValueError:
+            continue
+        i = c.index.searchsorted(anchor, side="left") - 1
+        if 0 <= i and i + horizon < len(arr):
+            paths.append((arr[i:i + horizon + 1] / arr[i] - 1) * 100)
+    if len(paths) < 5:
+        return None
+    P = np.vstack(paths)
+    return {"n": len(paths), "horizon": horizon, "avg": [r2(v, 2) for v in P.mean(0)],
+            "p25": [r2(v, 2) for v in np.percentile(P, 25, axis=0)],
+            "p75": [r2(v, 2) for v in np.percentile(P, 75, axis=0)]}
+
+
+def seasonal_heat(df, today, years):
+    c = before(df, today)["Close"]
+    m = c.resample("ME").last()
+    ret = m.pct_change(fill_method=None) * 100
+    rows = []
+    for y in range(today.year, today.year - years - 1, -1):
+        r = []
+        for mo in range(1, 13):
+            k = ret[(ret.index.year == y) & (ret.index.month == mo)]
+            ok = len(k) and not (y == today.year and mo > today.month)
+            r.append(r2(k.iloc[0], 1) if ok and pd.notna(k.iloc[0]) else None)
+        if any(v is not None for v in r):
+            rows.append({"y": y, "r": r})
+    full = [x for x in rows if x["y"] < today.year]
+    avg = []
+    for mo in range(12):
+        vals = [x["r"][mo] for x in full if x["r"][mo] is not None]
+        avg.append({"mean": r2(np.mean(vals), 2) if vals else None,
+                    "up": r2(np.mean([v > 0 for v in vals]) * 100, 0) if vals else None})
+    return {"rows": rows, "avg": avg, "month": today.month}
+
+
+def seasonal_verdict(fw):
+    f = (fw or {}).get("20")
+    if not f:
+        return 0, None
+    v = 1 if (f["up"] >= 65 and f["mean"] > 0) else -1 if (f["up"] <= 35 and f["mean"] < 0) else 0
+    return v, f"Son {f['n']} yılda sonraki 20 işlem günü: ort. {f['mean']:+.2f}%, {f['up']:.0f}% yükseliş"

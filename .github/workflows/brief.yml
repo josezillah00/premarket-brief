@@ -2,9 +2,10 @@ name: Daily brief
 
 on:
   schedule:
-    # Hafta içi her saat 10:05–13:05 UTC => NY saatiyle kışın 05:05–08:05, yazın 06:05–09:05
-    # (en geç çalışma 08:30 verisinden önce/sonra brifingi tazeler; GitHub birkaç dakika gecikebilir)
-    - cron: "5 10-13 * * 1-5"
+    # Hafta içi sabah 15 dakikada bir: 08:00–14:45 UTC => NY kışın 03:00–09:45, yazın 04:00–10:45
+    - cron: "*/15 8-14 * * 1-5"
+    # Gün içinde saatte bir: 15:05–21:05 UTC (NY öğleden sonra ve kapanış sonrası)
+    - cron: "5 15-21 * * 1-5"
     # Pazar akşamı (NY ~18–19:00): yeni haftanın ön izlemesi
     - cron: "5 23 * * 0"
   workflow_dispatch: {}

@@ -61,6 +61,15 @@ async function init() {
   };
   render();
   tick(); setInterval(tick, 1000);
+  setInterval(checkUpdate, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
+}
+async function checkUpdate() {
+  if (!IS_LATEST) return;
+  try {
+    const n = await getJSON("data/latest.json?t=" + Date.now());
+    if (n.generated_at !== D.generated_at) { D = n; render(); }
+  } catch { /* sessizce geç */ }
 }
 
 // ---------------------------------------------------------------- canlı saat + geri sayım
@@ -84,7 +93,7 @@ function findNext() {
 function render() {
   $("dateText").textContent = `${D.date_text} · güncelleme ${D.generated_at.slice(11, 16)} NY`;
   renderBanner(); renderHero(); renderSummary(); renderTabs(); renderInst();
-  renderCalendar(); renderRegime(); renderFed(); renderMacro(); renderStatus();
+  renderBoard(); renderCOT(); renderCalendar(); renderRegime(); renderFed(); renderMacro(); renderStatus();
 }
 function renderInst() { renderExpected(); renderLevels(); renderSeason(); renderEvents(); renderRegime(); }
 
@@ -246,52 +255,102 @@ function renderRegime() {
 }
 
 // ---------------------------------------------------------------- sezonsallık
-function curveSvg(cv) {
-  const W = 560, H = 190, P = { l: 34, r: 8, t: 10, b: 20 };
-  const all = [...cv.avg, ...cv.current].filter(isNum);
-  if (!all.length) return "";
-  let lo = Math.min(0, ...all), hi = Math.max(0, ...all); const pad = (hi - lo) * 0.08 || 1; lo -= pad; hi += pad;
-  const n = 252, x = (i) => P.l + (i / (n - 1)) * (W - P.l - P.r), y = (v) => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
-  const path = (a) => a.map((v, i) => isNum(v) ? `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}` : "").join("");
-  const step = (hi - lo) > 30 ? 10 : (hi - lo) > 12 ? 5 : 2, ticks = [];
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(v);
-  const months = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+function fanSvg(f) {
+  const W = 560, H = 200, P = { l: 38, r: 10, t: 12, b: 22 }, n = f.avg.length;
+  const vals = [...f.p25, ...f.p75, ...f.avg].filter(isNum);
+  let lo = Math.min(0, ...vals), hi = Math.max(0, ...vals); const pad = (hi - lo) * 0.1 || 0.5; lo -= pad; hi += pad;
+  const x = (i) => P.l + (i / (n - 1)) * (W - P.l - P.r), y = (v) => P.t + (1 - (v - lo) / (hi - lo)) * (H - P.t - P.b);
+  const band = f.p75.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("") +
+    f.p25.map((v, i) => [i, v]).reverse().map(([i, v]) => `L${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("") + "Z";
+  const line = f.avg.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const step = (hi - lo) > 8 ? 2 : (hi - lo) > 4 ? 1 : 0.5, ticks = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(2));
+  const end = f.avg[n - 1], ec = end >= 0 ? "var(--green)" : "var(--red)";
   return `<svg class="chart" viewBox="0 0 ${W} ${H}">
-    ${ticks.map((v) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? "var(--line2)" : "var(--line)"}" stroke-dasharray="${v === 0 ? "" : "2 3"}"/><text x="${P.l - 6}" y="${y(v) + 3}" text-anchor="end">${v}%</text>`).join("")}
-    ${months.map((m, i) => `<text x="${x(i * 21)}" y="${H - 5}">${m}</text>`).join("")}
-    ${cv.pos ? `<line x1="${x(Math.min(cv.pos - 1, n - 1))}" x2="${x(Math.min(cv.pos - 1, n - 1))}" y1="${P.t}" y2="${H - P.b}" stroke="var(--blue)" stroke-dasharray="3 3" opacity=".6"/>` : ""}
-    <path d="${path(cv.avg)}" fill="none" stroke="var(--violet)" stroke-width="2"/>
-    <path d="${path(cv.current)}" fill="none" stroke="var(--blue)" stroke-width="1.6" opacity=".9"/></svg>
-    <div class="legend"><span><i style="background:var(--violet)"></i>${cv.years} yıllık ortalama</span><span><i style="background:var(--blue)"></i>Bu yıl</span></div>`;
+    ${ticks.map((v) => `<line x1="${P.l}" x2="${W - P.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v === 0 ? "var(--line2)" : "var(--line)"}" stroke-dasharray="${v === 0 ? "" : "2 3"}"/><text x="${P.l - 6}" y="${y(v) + 3}" text-anchor="end">${v > 0 ? "+" : ""}${v}%</text>`).join("")}
+    ${[0, 5, 10, 15, 20, 25, 30].filter((i) => i < n).map((i) => `<text x="${x(i)}" y="${H - 6}" text-anchor="middle">${i === 0 ? "bugün" : "+" + i + "g"}</text>`).join("")}
+    <line x1="${x(20)}" x2="${x(20)}" y1="${P.t}" y2="${H - P.b}" stroke="var(--blue)" stroke-dasharray="3 3" opacity=".5"/>
+    <path d="${band}" fill="var(--violet)" opacity=".24"/>
+    <path d="${line}" fill="none" stroke="var(--violet)" stroke-width="2.2"/>
+    <circle cx="${x(n - 1)}" cy="${y(end)}" r="3.5" fill="${ec}"/></svg>
+    <div class="legend"><span><i style="background:var(--violet)"></i>${f.n} yılın ortalama yolu</span><span><i style="background:var(--violet);opacity:.35;height:8px"></i>Yılların yarısı bu bantta kaldı</span></div>`;
+}
+function heatColor(v) {
+  if (!isNum(v)) return "transparent";
+  const a = Math.min(Math.abs(v) / 8, 1) * 0.75 + 0.08;
+  return v >= 0 ? `rgba(62,207,142,${a.toFixed(2)})` : `rgba(242,85,90,${a.toFixed(2)})`;
 }
 function renderSeason() {
   const S = D.seasonality?.[INST], el = $("seasonCard");
   if (!S) { el.innerHTML = `<h2>Sezonsallık</h2><div class="empty">Veri yok.</div>`; return; }
-  const m = S.month, w = S.weekday, f = S.forward || {};
+  const f20 = S.forward?.["20"], f5 = S.forward?.["5"], w = S.weekday, fan = S.fan, H = S.heat;
+  const M = ["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"];
+  const head = f20 ? `Son <b>${f20.n}</b> yılda bugünden sonraki <b>20 işlem gününde</b> ${esc(INST)} ortalama
+    <b class="${cls(f20.mean)}">${sfmt(f20.mean, 2, "%")}</b> hareket etti; yükseliş oranı <b>%${fmt(f20.up, 0)}</b> (medyan ${sfmt(f20.median, 2, "%")}).` : "";
+  const heat = H ? `<div class="tbl"><table class="heat"><thead><tr><th></th>${M.map((m, i) => `<th class="${i + 1 === H.month ? "cur" : ""}">${m}</th>`).join("")}</tr></thead><tbody>
+    ${H.rows.map((r) => `<tr><td class="y">${r.y}</td>${r.r.map((v, i) => `<td class="${i + 1 === H.month ? "cur" : ""}" style="background:${heatColor(v)}" title="${r.y} ${M[i]}: ${isNum(v) ? sfmt(v, 1, "%") : "—"}">${isNum(v) ? (v > 0 ? "+" : "") + v.toFixed(1) : ""}</td>`).join("")}</tr>`).join("")}
+    <tr><td class="y" style="color:var(--text)">Ort.</td>${H.avg.map((a, i) => `<td class="${i + 1 === H.month ? "cur" : ""}" style="background:${heatColor(a.mean)};font-weight:600">${isNum(a.mean) ? (a.mean > 0 ? "+" : "") + a.mean.toFixed(1) : ""}</td>`).join("")}</tr>
+    <tr><td class="y">↑ %</td>${H.avg.map((a, i) => `<td class="${i + 1 === H.month ? "cur" : ""}" style="color:var(--muted)">${isNum(a.up) ? a.up : ""}</td>`).join("")}</tr>
+    </tbody></table></div>` : "";
   el.innerHTML = `<h2>Sezonsallık — ${esc(INST)}</h2>
-    <div class="cols"><div>
-      <div class="stat-row">
-        ${m ? `<div class="stat"><div class="k">${esc(m.name)} ortalaması</div><div class="v ${cls(m.mean)}">${sfmt(m.mean, 2, "%")}</div><div class="s">%${fmt(m.up, 0)} yükseliş · ${m.n} yıl · tüm aylar ${sfmt(m.all_mean, 2, "%")}</div></div>` : ""}
-        <div class="stat"><div class="k">Ay başından beri</div><div class="v ${cls(S.mtd)}">${sfmt(S.mtd, 2, "%")}</div><div class="s">bu yıl</div></div>
-      </div>
-      <div class="stat-row" style="margin-top:10px">
-        ${["5", "20"].map((h) => f[h] ? `<div class="stat"><div class="k">Sonraki ${h} işlem günü</div><div class="v ${cls(f[h].mean)}">${sfmt(f[h].mean, 2, "%")}</div><div class="s">medyan ${sfmt(f[h].median, 2, "%")} · %${fmt(f[h].up, 0)} ↑ · ${f[h].n} yıl</div></div>` : "").join("")}
-        ${w ? `<div class="stat"><div class="k">${esc(w.name)} günleri</div><div class="v">%${fmt(w.up, 1)} ↑</div><div class="s">tüm günler %${fmt(w.all_up, 1)} · ort. ±%${fmt(w.absmean, 2)} · ${w.n} gün</div></div>` : ""}
-      </div>
-      ${m?.years ? `<h3>${esc(m.name)} ayı, yıl yıl</h3><div class="status-grid">${m.years.map((y) => `<span class="pill ${y.r > 0 ? "green" : "red"} mono">${y.y} ${sfmt(y.r, 1, "%")}</span>`).join("")}</div>` : ""}
+    ${head ? `<div class="big-line">${head}</div>` : ""}
+    <div class="season-cols">
+      <div><h3 style="margin-top:0">Bugünden sonra ne oluyor? (30 işlem günü)</h3>${fan ? fanSvg(fan) : `<div class="empty">Yeterli veri yok.</div>`}
+        <div class="note">Her geçmiş yılda bugünün tarihinden başlayıp sıfırdan çizildi. Bant darsa eğilim tutarlı, genişse ortalama yanıltıcı olabilir. Mavi kesikli çizgi = 20. gün.</div></div>
+      <div><h3 style="margin-top:0">Aylık getiriler (%)</h3>${heat}
+        <div class="note">Yeşil = o ay yükseliş, kırmızı = düşüş; renk koyuluğu büyüklüğü gösterir. Mavi çerçeve = içinde bulunduğumuz ay. “↑ %” = o ayın yükseldiği yılların oranı.</div></div>
     </div>
-    <div>${S.curve ? curveSvg(S.curve) : `<div class="empty">Eğri için yeterli veri yok.</div>`}
-      ${S.curve && isNum(S.curve.rest_of_year) ? `<div class="note">Ortalama yılda bu noktadan yıl sonuna: <span class="mono ${cls(S.curve.rest_of_year)}">${sfmt(S.curve.rest_of_year, 2, "%")}</span> (puan farkı).</div>` : ""}
-    </div></div>
-    <div class="note">Sezonsallık bir eğilimdir, kural değildir: yıl yıl dağılıma bak — ortalamayı tek bir uç yıl sürüklüyor olabilir.</div>`;
+    <div class="note" style="margin-top:12px">${f5 ? `Sonraki 5 gün: ${sfmt(f5.mean, 2, "%")} ort., %${fmt(f5.up, 0)} yükseliş. ` : ""}${w ? `${esc(w.name)} günleri: %${fmt(w.up, 1)} yükseliş (tüm günler %${fmt(w.all_up, 1)}).` : ""} Sezonsallık bir eğilimdir, kural değildir.</div>`;
 }
 
+// ---------------------------------------------------------------- basit okuma
+const VW = (v) => v === 1 ? "Bullish" : v === -1 ? "Bearish" : v === 0 ? "Nötr" : "—";
+const vchip = (v) => `<span class="vchip b${v ?? "n"}">${v === 1 ? "▲" : v === -1 ? "▼" : v === 0 ? "■" : ""} ${VW(v)}</span>`;
+function renderBoard() {
+  const B = D.board, el = $("boardCard");
+  if (!B?.rows?.length) { el.classList.add("hidden"); return; }
+  el.classList.remove("hidden");
+  const ks = Object.keys(D.instruments || {});
+  el.innerHTML = `<h2>Basit okuma <span class="small dim" style="text-transform:none;letter-spacing:0">her satır ayrı bir faktör · tek başına sinyal değil</span></h2>
+    <div class="tbl"><table class="board"><thead><tr><th></th>${ks.map((k) => `<th>${esc(k)} <span class="tally">${B.tally?.[k]?.bull ?? 0}▲ ${B.tally?.[k]?.bear ?? 0}▼</span></th>`).join("")}</tr></thead>
+    <tbody>${B.rows.map((r) => `<tr><td class="f">${esc(r.name)}</td>${ks.map((k) => { const c = r.cells[k] || {}; return `<td>${vchip(c.v)}<span class="why">${esc(c.why || "")}</span></td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// ---------------------------------------------------------------- COT
+function sparkSvg(arr, w = 160, h = 34) {
+  if (!arr?.length) return "";
+  const lo = Math.min(0, ...arr), hi = Math.max(0, ...arr), y = (v) => h - 2 - ((v - lo) / ((hi - lo) || 1)) * (h - 4);
+  const pts = arr.map((v, i) => `${(i / (arr.length - 1) * w).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  return `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><line x1="0" x2="${w}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line2)" stroke-dasharray="2 3"/><polyline points="${pts}" fill="none" stroke="var(--blue)" stroke-width="1.6"/></svg>`;
+}
+function renderCOT() {
+  const C = D.cot || {}, el = $("cotCard"), ks = Object.keys(C).filter((k) => C[k]);
+  if (!ks.length) { el.innerHTML = `<h2>Kurumsallar ne yapıyor? (COT)</h2><div class="empty">COT verisi alınamadı.</div>`; return; }
+  const num = (v) => isNum(v) ? v.toLocaleString("tr-TR") : "—";
+  const g = (x) => `<div class="kv small" style="margin-top:6px"><div class="k">${esc(x.name)}</div><div class="v">${x.net > 0 ? "net uzun" : "net kısa"} ${num(Math.abs(x.net))}</div>
+      <div class="k">1 hafta / 4 hafta değişim</div><div class="v"><span class="${cls(x.chg1)}">${x.chg1 > 0 ? "+" : ""}${num(x.chg1)}</span> / <span class="${cls(x.chg4)}">${x.chg4 > 0 ? "+" : ""}${num(x.chg4)}</span></div>
+      <div class="k">3 yıllık endeks</div><div class="v">${fmt(x.index, 0)}/100</div></div>`;
+  el.innerHTML = `<h2>Kurumsallar ne yapıyor? (COT) <span class="small dim" style="text-transform:none;letter-spacing:0">CFTC · ${esc(C[ks[0]].date)} salı verisi, cuma yayınlanır</span></h2>
+    <div class="grid" style="margin:0;grid-template-columns:repeat(${ks.length},1fr)">${ks.map((k) => { const c = C[k]; return `<div class="grp">
+      <div class="t">${esc(D.instruments?.[k] || k)} ${vchip(c.verdict)}</div>
+      <div class="small" style="color:#d3d8e3">${esc(c.text)}</div>
+      ${c.warn ? `<div class="small amb" style="margin-top:6px">⚠ ${esc(c.warn)}</div>` : ""}
+      <div style="margin-top:8px">${sparkSvg(c.main.trail)}<div class="small dim">${esc(c.main.name)} · son 26 hafta net pozisyon</div></div>
+      ${g(c.main)}${g(c.second)}</div>`; }).join("")}</div>
+    <details><summary>COT nasıl okunur?</summary><div class="note">
+      <b>Net pozisyon</b> = uzun − kısa kontrat. Artı ise grup yükselişe, eksi ise düşüşe oynuyor.<br>
+      <b>3 yıllık endeks (0–100)</b>: Bugünkü net pozisyon son 3 yılın aralığında nerede? 100 = 3 yılın en uzun hali, 0 = en kısa hali. Ham sayıdan daha anlamlıdır, çünkü hisse vadelilerinde bazı gruplar yapısal olarak hep uzun ya da hep kısadır.<br>
+      <b>Karar kuralı:</b> Endeks 60 üstü ve son 4 haftada artıyorsa Bullish; 40 altı ve azalıyorsa Bearish; diğer durumlar Nötr. Endeks 90 üstü/10 altı “aşırı” kabul edilir: kalabalık pozisyonlar ters dönüşe açıktır.<br>
+      <b>Sınırlar:</b> Veri salı gününe aittir ve cuma yayınlanır, yani 3–10 gün eskidir. Günlük işlem için değil, haftalık arka plan için kullan.</div></details>`;
+}
 // ---------------------------------------------------------------- Fed
 function renderFed() {
   const F = D.fed, el = $("fedCard");
   if (!F) { el.innerHTML = `<h2>Fed</h2><div class="empty">Veri yok.</div>`; return; }
   const nx = F.next;
-  el.innerHTML = `<h2>Fed</h2>
+  const V = F.verdict;
+  el.innerHTML = `<h2>Fed ${V ? vchip(V.verdict) : ""}</h2>
+    ${V ? `<div class="big-line" style="font-size:14px">${esc(V.text)}</div>` : ""}
     <div class="stat-row"><div class="stat"><div class="k">Politika faizi</div><div class="v">${fmt(F.lower, 2)}–${fmt(F.upper, 2)}%</div><div class="s">EFFR ${fmt(F.effr, 2)}%</div></div>
     ${nx ? `<div class="stat"><div class="k">Sonraki FOMC</div><div class="v">${nx.days === 0 ? "BUGÜN" : nx.days + " gün"}</div><div class="s">${shortDate(nx.date)} ${dayName(nx.date)} 14:00${nx.sep ? " · SEP/dot plot" : ""}</div></div>` : ""}</div>
     ${F.futures?.length ? `<h3>Toplantı bazlı fiyatlama (fed funds futures)</h3>

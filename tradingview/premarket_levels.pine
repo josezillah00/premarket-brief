@@ -1,0 +1,133 @@
+// Pre-Market Brief — canlı seviyeler
+// Sitedeki σ bantlarını ve ICT seviyelerini kendi grafiğinde, senin veri akışınla canlı çizer.
+// Kurulum: TradingView → Pine Editor → bu kodu yapıştır → "Add to chart". 1 saatlik ve altı grafiklerde kullan.
+//@version=6
+indicator("Pre-Market Brief — Seviyeler", shorttitle = "PMB", overlay = true, max_labels_count = 60)
+
+// ---------------------------------------------------------------- ayarlar
+volOverride = input.symbol("", "Volatilite endeksi (boş = otomatik: NQ→VXN, ES→VIX, GC→GVZ)")
+showSig     = input.bool(true,  "σ bantları — önceki kapanıştan", group = "σ bantları")
+showMidSig  = input.bool(false, "σ bantları — 00:00 açılışından", group = "σ bantları")
+showHalf    = input.bool(true,  "±0.5σ ve ±1.5σ de göster", group = "σ bantları")
+showPD      = input.bool(true,  "Önceki gün yüksek/düşük (PDH/PDL)", group = "Seviyeler")
+showPW      = input.bool(true,  "Önceki hafta yüksek/düşük (PWH/PWL)", group = "Seviyeler")
+showSess    = input.bool(true,  "Asya (20:00–24:00) ve Londra (02:00–05:00) aralıkları", group = "Seviyeler")
+showMid     = input.bool(true,  "Gece yarısı açılışı (00:00 NY)", group = "Seviyeler")
+showLabels  = input.bool(true,  "Sağda etiketler", group = "Görünüm")
+cSig        = input.color(color.new(#a78bfa, 0), "σ rengi", group = "Görünüm")
+cLvl        = input.color(color.new(#5b9dff, 0), "Seviye rengi", group = "Görünüm")
+cSess       = input.color(color.new(#f5b544, 0), "Seans rengi", group = "Görünüm")
+
+TZ = "America/New_York"
+
+// ---------------------------------------------------------------- veri
+root    = syminfo.root
+autoVol = root == "NQ" or root == "MNQ" ? "CBOE:VXN" : root == "ES" or root == "MES" ? "CBOE:VIX" : root == "GC" or root == "MGC" ? "CBOE:GVZ" : "CBOE:VIX"
+volSym  = volOverride == "" ? autoVol : volOverride
+
+// [1] + lookahead_on: yalnızca TAMAMLANMIŞ günün değeri (geçmişte de yeniden çizim yapmaz)
+iv        = request.security(volSym, "D", close[1], lookahead = barmerge.lookahead_on)
+prevClose = request.security(syminfo.tickerid, "D", close[1], lookahead = barmerge.lookahead_on)
+pdh       = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_on)
+pdl       = request.security(syminfo.tickerid, "D", low[1], lookahead = barmerge.lookahead_on)
+pwh       = request.security(syminfo.tickerid, "W", high[1], lookahead = barmerge.lookahead_on)
+pwl       = request.security(syminfo.tickerid, "W", low[1], lookahead = barmerge.lookahead_on)
+
+sigPct = iv / 100 / math.sqrt(252)
+sig    = prevClose * sigPct
+
+// ---------------------------------------------------------------- seanslar (NY saati)
+newTradingDay = ta.change(time("D")) != 0                       // CME seansı 18:00'de başlar
+newNYDay      = dayofmonth(time, TZ) != dayofmonth(time[1], TZ) // 00:00 NY
+inAsia        = not na(time(timeframe.period, "2000-0000", TZ))
+inLondon      = not na(time(timeframe.period, "0200-0500", TZ))
+
+var float asiaH = na
+var float asiaL = na
+var float lonH  = na
+var float lonL  = na
+var float midO  = na
+
+if newTradingDay
+    asiaH := na
+    asiaL := na
+    lonH  := na
+    lonL  := na
+    midO  := na
+if inAsia
+    asiaH := na(asiaH) ? high : math.max(asiaH, high)
+    asiaL := na(asiaL) ? low : math.min(asiaL, low)
+if inLondon
+    lonH := na(lonH) ? high : math.max(lonH, high)
+    lonL := na(lonL) ? low : math.min(lonL, low)
+if newNYDay
+    midO := open
+
+midSig = midO * sigPct
+
+// Gün değişiminde dikey çizgi çıkmasın diye o barda na
+f(v) => newTradingDay ? na : v
+fm(v) => newNYDay ? na : v
+
+// ---------------------------------------------------------------- çizim
+plot(showSig ? f(prevClose) : na, "Önceki kapanış", color.new(cSig, 40), 1, plot.style_linebr)
+plot(showSig ? f(prevClose + sig) : na, "+1σ", cSig, 2, plot.style_linebr)
+plot(showSig ? f(prevClose - sig) : na, "−1σ", cSig, 2, plot.style_linebr)
+plot(showSig ? f(prevClose + 2 * sig) : na, "+2σ", cSig, 2, plot.style_linebr)
+plot(showSig ? f(prevClose - 2 * sig) : na, "−2σ", cSig, 2, plot.style_linebr)
+plot(showSig and showHalf ? f(prevClose + 0.5 * sig) : na, "+0.5σ", color.new(cSig, 55), 1, plot.style_linebr)
+plot(showSig and showHalf ? f(prevClose - 0.5 * sig) : na, "−0.5σ", color.new(cSig, 55), 1, plot.style_linebr)
+plot(showSig and showHalf ? f(prevClose + 1.5 * sig) : na, "+1.5σ", color.new(cSig, 55), 1, plot.style_linebr)
+plot(showSig and showHalf ? f(prevClose - 1.5 * sig) : na, "−1.5σ", color.new(cSig, 55), 1, plot.style_linebr)
+
+plot(showMidSig ? fm(midO + midSig) : na, "00:00 +1σ", color.new(cSig, 30), 1, plot.style_linebr)
+plot(showMidSig ? fm(midO - midSig) : na, "00:00 −1σ", color.new(cSig, 30), 1, plot.style_linebr)
+plot(showMidSig ? fm(midO + 2 * midSig) : na, "00:00 +2σ", color.new(cSig, 30), 1, plot.style_linebr)
+plot(showMidSig ? fm(midO - 2 * midSig) : na, "00:00 −2σ", color.new(cSig, 30), 1, plot.style_linebr)
+
+plot(showPD ? f(pdh) : na, "PDH", cLvl, 1, plot.style_linebr)
+plot(showPD ? f(pdl) : na, "PDL", cLvl, 1, plot.style_linebr)
+plot(showPW ? f(pwh) : na, "PWH", color.new(cLvl, 30), 2, plot.style_linebr)
+plot(showPW ? f(pwl) : na, "PWL", color.new(cLvl, 30), 2, plot.style_linebr)
+plot(showMid ? fm(midO) : na, "Gece yarısı açılışı", color.new(color.gray, 0), 1, plot.style_linebr)
+plot(showSess and not inAsia ? asiaH : na, "Asya yüksek", cSess, 1, plot.style_linebr)
+plot(showSess and not inAsia ? asiaL : na, "Asya düşük", cSess, 1, plot.style_linebr)
+plot(showSess and not inLondon ? lonH : na, "Londra yüksek", color.new(cSess, 40), 1, plot.style_linebr)
+plot(showSess and not inLondon ? lonL : na, "Londra düşük", color.new(cSess, 40), 1, plot.style_linebr)
+
+// ---------------------------------------------------------------- etiketler (son barda)
+var label[] labs = array.new<label>()
+
+addLab(float y, string txt, color col) =>
+    if not na(y)
+        array.push(labs, label.new(bar_index + 4, y, txt, style = label.style_label_left, color = color.new(col, 85), textcolor = col, size = size.small))
+
+if barstate.islast and showLabels
+    for l in labs
+        label.delete(l)
+    array.clear(labs)
+    sigTxt = str.tostring(sigPct * 100, "#.##") + "% (" + str.tostring(sig, format.mintick) + ")"
+    if showSig
+        addLab(prevClose + 2 * sig, "+2σ", cSig)
+        addLab(prevClose + sig, "+1σ  " + sigTxt, cSig)
+        addLab(prevClose - sig, "−1σ", cSig)
+        addLab(prevClose - 2 * sig, "−2σ", cSig)
+    if showPD
+        addLab(pdh, "PDH", cLvl)
+        addLab(pdl, "PDL", cLvl)
+    if showPW
+        addLab(pwh, "PWH", cLvl)
+        addLab(pwl, "PWL", cLvl)
+    if showMid
+        addLab(midO, "00:00", color.gray)
+    if showSess
+        addLab(asiaH, "Asya H", cSess)
+        addLab(asiaL, "Asya L", cSess)
+        addLab(lonH, "Londra H", cSess)
+        addLab(lonL, "Londra L", cSess)
+
+// σ bilgisi: sağ üst köşe
+var table info = table.new(position.top_right, 1, 1)
+if barstate.islast
+    table.cell(info, 0, 0, str.replace(volSym, "CBOE:", "") + " " + str.tostring(iv, "#.##") + " → 1σ ±" + str.tostring(sigPct * 100, "#.##") + "%",
+               text_color = cSig, text_size = size.small, bgcolor = color.new(color.black, 70))

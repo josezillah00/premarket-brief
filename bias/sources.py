@@ -167,3 +167,24 @@ def ff_calendar(which="thisweek"):
     if not isinstance(data, list):
         raise ValueError("takvim formatı beklenmedik")
     return data
+
+
+# ---------------------------------------------------------------- CFTC COT (resmi Socrata API)
+COT_DATASETS = {"tff": "gpe5-46if", "disagg": "72hh-3qpy"}
+
+
+def cot_history(kind, codes, weeks=170):
+    """Haftalık COT kayıtları (en yeni sonda). codes: denenecek kontrat kodları sırasıyla."""
+    last = None
+    for code in codes:
+        try:
+            r = _get(f"https://publicreporting.cftc.gov/resource/{COT_DATASETS[kind]}.json", timeout=40, tries=2,
+                     params={"cftc_contract_market_code": code, "$order": "report_date_as_yyyy_mm_dd DESC",
+                             "$limit": weeks})
+            rows = r.json()
+            if isinstance(rows, list) and len(rows) >= 20:
+                return list(reversed(rows))
+            last = ValueError(f"{code}: {len(rows) if isinstance(rows, list) else '?'} kayıt")
+        except Exception as e:  # noqa: BLE001
+            last = e
+    raise last or ValueError("COT verisi yok")

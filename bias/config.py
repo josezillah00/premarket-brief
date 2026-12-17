@@ -109,3 +109,16 @@ SEASONAL_YEARS = 15
 WEEKDAYS_TR = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"]
 MONTHS_TR = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos",
              "Eylül", "Ekim", "Kasım", "Aralık"]
+
+# CFTC COT: kontrat kodları (önce konsolide, sonra E-mini) ve izlenecek gruplar
+COT = {
+    "NQ": {"kind": "tff", "codes": ["20974+", "209742"],
+           "main": ("asset_mgr_positions_long", "asset_mgr_positions_short", "Kurumsal fonlar (asset manager)"),
+           "second": ("lev_money_positions_long", "lev_money_positions_short", "Hedge fonlar (leveraged funds)")},
+    "ES": {"kind": "tff", "codes": ["13874+", "13874A"],
+           "main": ("asset_mgr_positions_long", "asset_mgr_positions_short", "Kurumsal fonlar (asset manager)"),
+           "second": ("lev_money_positions_long", "lev_money_positions_short", "Hedge fonlar (leveraged funds)")},
+    "GC": {"kind": "disagg", "codes": ["088691"],
+           "main": ("m_money_positions_long_all", "m_money_positions_short_all", "Hedge fonlar (managed money)"),
+           "second": ("prod_merc_positions_long", "prod_merc_positions_short", "Üreticiler / ticari (producer)")},
+}
