@@ -330,7 +330,7 @@ function renderCOT() {
   const g = (x) => `<div class="kv small" style="margin-top:6px"><div class="k">${esc(x.name)}</div><div class="v">${x.net > 0 ? "net uzun" : "net kısa"} ${num(Math.abs(x.net))}</div>
       <div class="k">1 hafta / 4 hafta değişim</div><div class="v"><span class="${cls(x.chg1)}">${x.chg1 > 0 ? "+" : ""}${num(x.chg1)}</span> / <span class="${cls(x.chg4)}">${x.chg4 > 0 ? "+" : ""}${num(x.chg4)}</span></div>
       <div class="k">3 yıllık endeks</div><div class="v">${fmt(x.index, 0)}/100</div></div>`;
-  el.innerHTML = `<h2>Kurumsallar ne yapıyor? (COT) <span class="small dim" style="text-transform:none;letter-spacing:0">CFTC · ${esc(C[ks[0]].date)} salı verisi, cuma yayınlanır</span></h2>
+  el.innerHTML = `<h2>Kurumsallar ne yapıyor? (COT) <span class="small dim" style="text-transform:none;letter-spacing:0">CFTC · rapor tarihi ${esc(C[ks[0]].date)} · haftalık, genelde cuma yayınlanır</span></h2>
     <div class="grid" style="margin:0;grid-template-columns:repeat(${ks.length},1fr)">${ks.map((k) => { const c = C[k]; return `<div class="grp">
       <div class="t">${esc(D.instruments?.[k] || k)} ${vchip(c.verdict)}</div>
       <div class="small" style="color:#d3d8e3">${esc(c.text)}</div>
@@ -341,7 +341,7 @@ function renderCOT() {
       <b>Net pozisyon</b> = uzun − kısa kontrat. Artı ise grup yükselişe, eksi ise düşüşe oynuyor.<br>
       <b>3 yıllık endeks (0–100)</b>: Bugünkü net pozisyon son 3 yılın aralığında nerede? 100 = 3 yılın en uzun hali, 0 = en kısa hali. Ham sayıdan daha anlamlıdır, çünkü hisse vadelilerinde bazı gruplar yapısal olarak hep uzun ya da hep kısadır.<br>
       <b>Karar kuralı:</b> Endeks 60 üstü ve son 4 haftada artıyorsa Bullish; 40 altı ve azalıyorsa Bearish; diğer durumlar Nötr. Endeks 90 üstü/10 altı “aşırı” kabul edilir: kalabalık pozisyonlar ters dönüşe açıktır.<br>
-      <b>Sınırlar:</b> Veri salı gününe aittir ve cuma yayınlanır, yani 3–10 gün eskidir. Günlük işlem için değil, haftalık arka plan için kullan.</div></details>`;
+      <b>Sınırlar:</b> Veri genelde salı gününün pozisyonudur ve cuma yayınlanır, yani 3–10 gün eskidir. Günlük işlem için değil, haftalık arka plan için kullan.</div></details>`;
 }
 // ---------------------------------------------------------------- Fed
 function renderFed() {
