@@ -7,6 +7,7 @@ NQ, ES ve altın (GC) için her sabah otomatik üretilen makro brifing. Saatler 
 - **Makro ortam (Risk-On / Nötr / Risk-Off):** 6 şeffaf bileşen (trend, VIX seviyesi, VIX vade yapısı, dolar, faiz şoku). Ayrıca 2010'dan beri bu rejimlerden sonra ertesi gün ve 5 gün içinde ne olduğu, istatistiksel anlamlılık işaretiyle birlikte.
 - **Beklenen hareket:** VXN/VIX/GVZ'den hesaplanan 1σ günlük hareket ve ±0.5/1/1.5/2σ seviyeleri (önceki kapanış ve 00:00 açılışı bazlı). Son 5 yılda bu σ'nın gerçekte ne kadar tuttuğunu gösteren kalibrasyon.
 - **Seviyeler:** PDH/PDL, PWH/PWL, önceki ay, Asya/Londra yüksek-düşük, gece yarısı ve 08:30 açılışları.
+- **SuperFib bölgeleri:** Aylık (×3), haftalık (×2) ve günlük (×1) barların Fib projeksiyonlarının üst üste yığıldığı destek/direnç bölgeleri; fiyat merdiveni, yoğunluk profili ve sıralı tablo. [nq-superfib-levels](https://nq-superfib-levels.vercel.app/) ile aynı yöntem, her çalıştırmada son kapanmış barlarla yeniden hesaplanır (NQ/ES/GC).
 - **Fed:** Politika faizi, sonraki FOMC, tahvil faizlerinden türetilmiş kaba fiyatlama.
 - **Sezonsallık:** Bu ayın 15 yıllık ortalaması (yıl yıl), haftanın günü etkisi, sonraki 5/20 işlem günü, yıllık sezonsal eğri.
 - **Haber günü istatistikleri:** FOMC, CPI, NFP, PPI, PCE, GDP ve perakende satış günlerinde normal güne göre kaç kat hareket olduğu.

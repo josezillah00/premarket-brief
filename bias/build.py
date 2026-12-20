@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import analysis as A
 from . import sources as S
+from . import superfib as SF
 from .config import (COT, EVENT_ORDER, EVENT_TYPES, FOMC_DECISIONS, FRED_SERIES, FUT_MONTH_CODES, INSTRUMENTS,
                      MACRO_YAHOO, MONTHS_TR, NY, REGIME_SINCE, SCHEDULED, SEASONAL_YEARS, STATS_SINCE, TIER1,
                      WEEKDAYS_TR)
@@ -250,6 +251,14 @@ def build_summary(b):
     if e:
         out.append(f"NQ beklenen günlük hareket ±%{e['sigma_pct']:.2f} ≈ ±{e['sigma_pts']:.0f} puan "
                    f"({e['iv_name']} {e['iv']:.1f}).")
+    sf = (b.get("superfib") or {}).get("NQ")
+    if sf and sf.get("levels"):
+        major = [z for z in sf["levels"] if z["rank"] <= 12]
+        up = min((z for z in major if z["px"] > sf["close"]), key=lambda z: z["px"], default=None)
+        dn = max((z for z in major if z["px"] < sf["close"]), key=lambda z: z["px"], default=None)
+        parts = [f"{t} {z['px']:.2f} ({z['dist_pct']:+.2f}%, sıra #{z['rank']})" for t, z in (("direnç", up), ("destek", dn)) if z]
+        if parts:
+            out.append(f"NQ SuperFib en yakın güçlü bölgeler ({sf['as_of']} kapanışı): " + ", ".join(parts) + ".")
     fed = b.get("fed") or {}
     if fed.get("verdict"):
         out.append(fed["verdict"]["text"])
@@ -290,13 +299,15 @@ def build(today=None, data=None, api_key=None):
         closes = {k: (df["Close"] if df is not None else None) for k, df in data["daily"].items()}
         b["regime"] = section(ctx, "rejim", A.regime_section, C, raw, closes, today, REGIME_SINCE)
 
-    b["expected"], b["levels"], b["seasonality"] = {}, {}, {}
+    b["expected"], b["levels"], b["seasonality"], b["superfib"] = {}, {}, {}, {}
     for k, cfg in INSTRUMENTS.items():
         df, iv, intr = data["daily"].get(k), data["vol"].get(k), data["intraday"].get(k)
         if df is not None and iv is not None:
             b["expected"][k] = section(ctx, f"beklenen hareket {k}", A.expected_move, df, iv, today, cfg, intr)
         if df is not None or intr is not None:
             b["levels"][k] = section(ctx, f"seviyeler {k}", A.key_levels, intr, df, today, cfg)
+        if df is not None:
+            b["superfib"][k] = section(ctx, f"superfib {k}", SF.superfib, A.before(df, today), tick=cfg["tick"])
         if df is not None:
             sz = section(ctx, f"sezonsallık {k}", A.seasonality, df, today, SEASONAL_YEARS)
             if sz is not None:

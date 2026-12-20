@@ -3,6 +3,7 @@
   --text:#e6e9f0; --muted:#8b93a7; --dim:#5d6578;
   --green:#3ecf8e; --red:#f2555a; --amber:#f5b544; --blue:#5b9dff; --violet:#a78bfa;
   --green-bg:rgba(62,207,142,.10); --red-bg:rgba(242,85,90,.10); --amber-bg:rgba(245,181,68,.10); --blue-bg:rgba(91,157,255,.10);
+  --sf-m:#a78bfa; --sf-w:#5b9dff; --sf-d:#3ecf8e;
   --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
   --r:12px;
 }
@@ -136,3 +137,19 @@ details summary{cursor:pointer;color:var(--muted);font-size:12.5px;margin-top:8p
 .season-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px}
 @media (max-width:900px){.season-cols{grid-template-columns:1fr}}
 #cotCard .grid{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))!important}
+
+.sf-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:22px;align-items:start}
+.sf-tbl{max-height:560px;overflow-y:auto}
+.sf-tbl thead th{position:sticky;top:0;background:var(--panel);z-index:1}
+.sf-modes{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.tab.sm{padding:5px 11px;font-size:12.5px}
+.sfbar{display:flex;height:5px;border-radius:3px;overflow:hidden;background:var(--line);margin-top:4px;width:110px}
+.sfbar span{display:block;height:100%}
+.sfchips{display:flex;gap:4px}
+.sfchip{white-space:nowrap;font-family:var(--mono);font-size:11px;padding:1px 6px;border-radius:6px;border:1px solid var(--line2);color:var(--dim)}
+.sfchip.M.on{background:rgba(167,139,250,.18);border-color:rgba(167,139,250,.55);color:var(--sf-m)}
+.sfchip.W.on{background:var(--blue-bg);border-color:rgba(91,157,255,.55);color:var(--sf-w)}
+.sfchip.D.on{background:var(--green-bg);border-color:rgba(62,207,142,.55);color:var(--sf-d)}
+.sfhere td{background:var(--blue-bg);color:var(--blue);font-size:12px;font-weight:600}
+.sf-ladder{max-height:600px}
+@media (max-width:900px){.sf-cols{grid-template-columns:minmax(0,1fr)}}

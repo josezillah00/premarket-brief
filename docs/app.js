@@ -95,7 +95,7 @@ function render() {
   renderBanner(); renderHero(); renderSummary(); renderTabs(); renderInst();
   renderBoard(); renderCOT(); renderCalendar(); renderRegime(); renderFed(); renderMacro(); renderStatus();
 }
-function renderInst() { renderExpected(); renderLevels(); renderSeason(); renderEvents(); renderRegime(); }
+function renderInst() { renderExpected(); renderLevels(); renderSuperfib(); renderSeason(); renderEvents(); renderRegime(); }
 
 function renderBanner() {
   const b = $("banner"), msgs = [];
@@ -252,6 +252,107 @@ function renderRegime() {
     <table><thead><tr><th>Rejim</th><th class="r">n</th><th class="r">Ertesi gün ↑</th><th class="r">Ort. 1g</th><th class="r">Ort. 5g</th></tr></thead>
     <tbody>${row("Risk-On", "Risk-On")}${row("Nötr", "Nötr")}${row("Risk-Off", "Risk-Off")}${row("all", "Tüm günler")}</tbody></table>
     <div class="note">${R.since}'dan beri, her günün skoru yalnızca o güne kadarki veriyle hesaplandı ve ertesi günün getirisiyle karşılaştırıldı. “Anlamlı” etiketi yoksa fark şans eseri olabilir.</div>`;
+}
+
+// ---------------------------------------------------------------- SuperFib
+const SF_TF = { M: "Aylık", W: "Haftalık", D: "Günlük" };
+let SF_MODE = LS.get("sfmode") || "strength";
+function sfPrep(S) {
+  const W = S.weights;
+  S.levels.forEach((l) => {
+    l.parts = { M: W.M * Math.max(l.zM, 0), W: W.W * Math.max(l.zW, 0), D: W.D * Math.max(l.zD, 0) };
+    l.lead = l.lead || Object.keys(l.parts).sort((a, b) => l.parts[b] - l.parts[a])[0];
+  });
+}
+function sfLadder(S, dec, last) {
+  const Wd = 620, Ht = 560, top = 12, bot = 24, x0 = 56, xc = 250, xp = 268, x1 = 560;
+  const P = S.profile, lo = P.px[0], hi = P.px[P.px.length - 1];
+  const y = (p) => top + (hi - p) / (hi - lo) * (Ht - top - bot);
+  const f0 = (v) => Math.round(v).toLocaleString("en-US");
+  let s = `<svg class="chart sf-ladder" viewBox="0 0 ${Wd} ${Ht}"><defs><clipPath id="sfcp"><rect x="${x0}" y="${top}" width="${Wd - x0}" height="${Ht - top - bot}"/></clipPath></defs>`;
+  const span = hi - lo, step = span > 8000 ? 1000 : span > 3000 ? 500 : span > 1200 ? 200 : span > 400 ? 50 : 10;
+  for (let p = Math.ceil(lo / step) * step; p <= hi; p += step)
+    s += `<line x1="${x0}" x2="${x1}" y1="${y(p)}" y2="${y(p)}" stroke="var(--line)"/><text x="${x0 - 6}" y="${y(p) + 3}" text-anchor="end">${f0(p)}</text>`;
+  const tot = P.px.map((_, i) => P.M[i] + P.W[i] + P.D[i]), mx = Math.max(...tot) || 1, k = (x1 - xp) / mx;
+  const area = (a, b, col) => { let d = "";
+    P.px.forEach((p, i) => d += (i ? "L" : "M") + (xp + a[i] * k).toFixed(1) + " " + y(p).toFixed(1));
+    for (let i = P.px.length - 1; i >= 0; i--) d += "L" + (xp + b[i] * k).toFixed(1) + " " + y(P.px[i]).toFixed(1);
+    return `<path d="${d}Z" fill="${col}" opacity=".8"/>`; };
+  const z0 = P.px.map(() => 0), a1 = P.M, a2 = P.M.map((v, i) => v + P.W[i]);
+  s += `<g clip-path="url(#sfcp)">` + area(z0, a1, "var(--sf-m)") + area(a1, a2, "var(--sf-w)") + area(a2, tot, "var(--sf-d)");
+  const n = S.recent.length, bw = (xc - x0 - 8) / Math.max(n, 1);
+  S.recent.forEach((b, i) => { const x = x0 + 6 + i * bw + bw / 2, col = b.c >= b.o ? "var(--green)" : "var(--red)";
+    s += `<line x1="${x}" x2="${x}" y1="${y(b.h)}" y2="${y(b.l)}" stroke="${col}"/><rect x="${x - bw * .32}" y="${Math.min(y(b.o), y(b.c))}" width="${bw * .64}" height="${Math.max(1, Math.abs(y(b.o) - y(b.c)))}" fill="${col}"/>`; });
+  s += `</g>`;
+  const placed = [];
+  S.levels.filter((l) => l.rank <= 12).forEach((l) => { const yy = y(l.px);
+    s += `<line x1="${x0}" x2="${x1}" y1="${yy}" y2="${yy}" stroke="var(--sf-${l.lead.toLowerCase()})" stroke-width="${l.rank <= 4 ? 1.8 : 1}" stroke-dasharray="${l.rank <= 4 ? "" : "4 3"}"/>`;
+    if (placed.every((q) => Math.abs(q - yy) > 12)) { placed.push(yy); s += `<text x="${x1 + 4}" y="${yy + 3}" style="fill:var(--text);font-weight:600">${f0(l.px)}</text>`; } });
+  const yc = y(S.close);
+  s += `<line x1="${x0}" x2="${x1}" y1="${yc}" y2="${yc}" stroke="var(--text)" stroke-width="1.2"/><text x="${x0 + 5}" y="${yc - 5}" style="fill:var(--text)">kapanış ${f0(S.close)}</text>`;
+  if (isNum(last) && last > lo && last < hi && Math.abs(last - S.close) / S.close > 0.0005) {
+    const yl = y(last);
+    s += `<line x1="${x0}" x2="${x1}" y1="${yl}" y2="${yl}" stroke="var(--blue)" stroke-dasharray="2 3"/><text x="${xc - 4}" y="${yl - 4}" text-anchor="end" style="fill:var(--blue)">son ${f0(last)}</text>`;
+  }
+  s += `<text x="${x0 + 6}" y="${Ht - 6}">son ${n} seans</text><text x="${xp}" y="${Ht - 6}">zaman dilimine göre seviye yoğunluğu</text></svg>`;
+  return s + `<div class="legend"><span><i style="background:var(--sf-m)"></i>Aylık (×3)</span><span><i style="background:var(--sf-w)"></i>Haftalık (×2)</span><span><i style="background:var(--sf-d)"></i>Günlük (×1)</span></div>`;
+}
+function renderSuperfib() {
+  const S = D.superfib?.[INST], el = $("superfibCard");
+  if (!S?.levels?.length) { el.innerHTML = `<h2>SuperFib bölgeleri — ${esc(INST)}</h2><div class="empty">Hesaplanamadı.</div>`; return; }
+  sfPrep(S);
+  const dec = INST === "GC" ? 1 : 2, last = D.expected?.[INST]?.last;
+  const ref = isNum(last) ? last : S.close;
+  const major = S.levels.filter((l) => l.rank <= 12);
+  const above = major.filter((l) => l.px > ref).sort((a, b) => a.px - b.px)[0];
+  const below = major.filter((l) => l.px < ref).sort((a, b) => b.px - a.px)[0];
+  const mtop = S.levels.filter((l) => l.lead === "M").sort((a, b) => b.zM - a.zM)[0];
+  const dist = (l) => sfmt((l.px / ref - 1) * 100, 2, "%");
+  const tile = (k, l, cl, extra = "") => l ? `<div class="stat"><div class="k">${k}</div><div class="v ${cl}">${fmt(l.px, dec)}</div>
+    <div class="s">${dist(l)} · sıra ${l.rank} · ${SF_TF[l.lead].toLowerCase()} ağırlıklı${extra}</div></div>` : "";
+  const maxScore = Math.max(...S.levels.map((l) => l.score));
+  let L = S.levels.slice();
+  if (SF_MODE === "monthly") L = L.filter((l) => l.lead === "M");
+  const row = (l) => {
+    const bar = ["M", "W", "D"].map((t) => `<span style="width:${l.parts[t] / maxScore * 100}%;background:var(--sf-${t.toLowerCase()})"></span>`).join("");
+    const chips = ["M", "W", "D"].map((t) => `<span class="sfchip ${t} ${l["z" + t] >= 1 ? "on" : ""}" title="${SF_TF[t]}: bölgeye seviye yansıtan ${l["n" + t]} bar · z ${fmt(l["z" + t], 2)}">${{ M: "A", W: "H", D: "G" }[t]} ${l["n" + t]}</span>`).join("");
+    const src = (l["src" + l.lead] || [])[0];
+    return `<tr><td class="r mono dim">${l.rank}</td><td><div class="mono" style="font-weight:600">${fmt(l.px, dec)}</div><div class="mono small ${l.px > ref ? "pos" : "neg"}">${dist(l)}</div></td>
+      <td><span class="mono">${l.score.toFixed(1)}</span><div class="sfbar">${bar}</div></td>
+      <td><div class="sfchips">${chips}</div><div class="small" style="color:var(--sf-${l.lead.toLowerCase()});margin-top:3px">${SF_TF[l.lead]} ağırlıklı</div></td>
+      <td class="small muted">${src ? `${esc(src.bar)}: ${esc(src.ratio)}` : ""}</td></tr>`; };
+  let body;
+  if (SF_MODE === "price") {
+    L.sort((a, b) => b.px - a.px);
+    const i = L.findIndex((l) => l.px < ref);
+    body = L.map(row);
+    body.splice(i < 0 ? L.length : i, 0, `<tr class="sfhere"><td></td><td colspan="4">son fiyat ${fmt(ref, dec)} · üstte direnç, altta destek</td></tr>`);
+    body = body.join("");
+  } else body = L.map(row).join("");
+  const btn = (m, t) => `<button class="tab sm ${SF_MODE === m ? "on" : ""}" data-m="${m}">${t}</button>`;
+  el.innerHTML = `<h2>SuperFib bölgeleri — ${esc(inst())} <span class="small dim" style="text-transform:none;letter-spacing:0">${S.as_of} kapanışı · tamamlanmış barlar · her güncellemede yeniden hesaplanır</span></h2>
+    <div class="stat-row">
+      <div class="stat"><div class="k">Son kapanış</div><div class="v">${fmt(S.close, dec)}</div><div class="s">${S.as_of} · aralık ${fmt(S.low, dec)}–${fmt(S.high, dec)}</div></div>
+      ${tile("En yakın güçlü direnç", above, "neg")}${tile("En yakın güçlü destek", below, "pos")}${tile("En yoğun aylık yığın", mtop, "", mtop ? ` · ${mtop.nM} aylık bar` : "")}
+    </div>
+    <div class="sf-cols" style="margin-top:14px">
+      <div>${sfLadder(S, dec, last)}</div>
+      <div>
+        <div class="sf-modes">${btn("strength", "Güce göre")}${btn("price", "Fiyata göre")}${btn("monthly", "Sadece aylık ağırlıklı")}</div>
+        <div class="tbl sf-tbl"><table><thead><tr><th class="r">#</th><th>Bölge</th><th>Güç</th><th>Zaman dilimi (bar)</th><th>En yakın kaynak</th></tr></thead><tbody>${body}</tbody></table></div>
+        <div class="note">Her bölge ≈ ${fmt(S.zone_width, 0)} puan genişliğinde. Dolu çip = o zaman dilimi orada kendi ortalamasının belirgin üstünde yığılıyor (z ≥ 1); sayı, bölgeye seviye yansıtan ayrı bar sayısı (A = aylık, H = haftalık, G = günlük).</div>
+      </div>
+    </div>
+    <details><summary>Nasıl hesaplanıyor?</summary><div class="note">
+      Her tamamlanmış günlük, haftalık ve aylık bar Fib seviyeleri yansıtır: aralığın %50'si, high'ın 0.5×–6× üstü ve low'un 0.25×–6× altı (çeyrek adımlarla).
+      Günlük barlar son 30/60/90 günden, haftalık son 1/2/3 yıldan, aylık son 4/5/6 yıldan; kısa penceredeki bar 3 kata kadar sayılır.
+      Her fiyatta ±%${S.tol_pct} içindeki seviyeler (yakın olan daha çok) zaman dilimine göre ayrı sayılır ve o dilimin ±%${S.band_pct} bant ortalamasıyla karşılaştırılır.
+      Güç = 3 × aylık fazla + 2 × haftalık fazla + 1 × günlük fazla. Bölgeler en az %0.30 aralıklı tepe noktalarıdır.
+      Bu hesap: ${S.bars.M} aylık, ${S.bars.W} haftalık, ${S.bars.D} günlük bar bant içine ${S.n_levels.M}, ${S.n_levels.W}, ${S.n_levels.D} seviye koydu.
+      Veri Yahoo Finance sürekli kontratı; orijinal site Databento kullandığı için rakamlar birkaç puan farklı olabilir.<br>
+      <span class="amb">Orijinal sitedeki 2013–2026 testinde yığılmış bölgeler kontrol fiyatlarına göre yalnızca ~1 puan daha sık sekti (%49,4 vs %48,3) ve aylık &gt; haftalık &gt; günlük sırası görülmedi. Yüksek sıra “izlenecek yer” demektir, kendi başına ölçülmüş bir avantaj değildir.</span>
+    </div></details>`;
+  el.querySelectorAll(".sf-modes .tab").forEach((b) => b.onclick = () => { SF_MODE = b.dataset.m; LS.set("sfmode", SF_MODE); renderSuperfib(); });
 }
 
 // ---------------------------------------------------------------- sezonsallık
