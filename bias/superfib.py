@@ -167,10 +167,11 @@ def superfib(daily, as_of=None, max_zones=MAX_ZONES, recent=30, tick=TICK):
         prof[t] = [round(float(x), 1) for x in T["dens"][::stepn]]
     rec = d.iloc[-recent:]
     return {
-        "as_of": as_of.date().isoformat(), "close": close, "high": float(last["High"]), "low": float(last["Low"]),
+        "as_of": as_of.date().isoformat(), "close": round(close, 2), "high": round(float(last["High"]), 2),
+        "low": round(float(last["Low"]), 2),
         "band_pct": BAND_PCT, "tol_pct": TOL_PCT, "zone_width": round(tol, 1), "weights": WEIGHTS,
         "bars": {t: tfs[t]["bars"] for t in tfs}, "n_levels": {t: tfs[t]["levels"] for t in tfs},
         "levels": zones, "profile": prof,
-        "recent": [{"d": ts.date().isoformat(), "o": float(r.Open), "h": float(r.High), "l": float(r.Low),
-                    "c": float(r.Close)} for ts, r in rec.iterrows()],
+        "recent": [{"d": ts.date().isoformat(), "o": round(float(r.Open), 2), "h": round(float(r.High), 2),
+                    "l": round(float(r.Low), 2), "c": round(float(r.Close), 2)} for ts, r in rec.iterrows()],
     }
