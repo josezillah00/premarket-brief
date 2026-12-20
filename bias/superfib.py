@@ -35,6 +35,8 @@ def _resample(df, rule):
 def completed_bars(daily, as_of):
     """as_of (dahil) tarihine kadar kapanmış günlük/haftalık/aylık barlar."""
     d = daily[daily.index <= pd.Timestamp(as_of)][["Open", "High", "Low", "Close"]].dropna()
+    # Yahoo, pazar akşamı açılan (henüz bitmemiş) seansı hafta sonu tarihiyle verebiliyor → at
+    d = d[d.index.dayofweek < 5]
     as_of = d.index[-1]
     nxt = as_of + pd.offsets.BDay(1)
     # Hafta/ay, son günlük bar o dönemin son işlem günü değilse henüz kapanmamıştır → at
